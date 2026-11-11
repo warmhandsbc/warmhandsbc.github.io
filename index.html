@@ -185,6 +185,9 @@ var ERR_EN = [
   [/^搵唔到呢更/, 'Shift not found. It may have been changed — please refresh.'],
   [/^系統忙緊/, 'The system is busy. Please try again in a few seconds.'],
   [/^你冇權限睇呢頁$/, 'You do not have permission to view this page.'],
+  [/^唔可以審批自己嘅申請/, 'You cannot review your own request. Please ask another coordinator or an admin.'],
+  [/^呢個申請已經審批過/, 'This request has already been reviewed. Only an admin can change it.'],
+  [/^呢個申請唔屬於你負責嘅客人$/, 'This request is not for one of your clients.'],
   [/^日期範圍最多 62 日$/, 'The date range is limited to 62 days.'],
   [/^你嘅帳戶（(.+)）已停用/, function(m){ return 'Your account ('+m[1]+') has been disabled. Please contact the office.'; }],
   [/^呢個 Google 帳戶嘅電郵未驗證$/, 'This Google account\'s email address is not verified.'],
@@ -260,7 +263,7 @@ function tokenExp(t){
 }
 function getToken(){ var t=load(TOKEN_KEY); return (t && tokenExp(t) > Date.now()+60000) ? t : null; }
 
-function call(action, payload){
+function call(action, payload, tryNo){
   var tok=getToken();
   if(!tok){ showLogin(T('登入已過期，請再登入一次','Your sign-in has expired. Please sign in again.')); return Promise.reject(new Error('RELOGIN')); }
   return fetch(API_URL, {
@@ -271,6 +274,10 @@ function call(action, payload){
     var out; try{ out=JSON.parse(txt); }catch(e){ throw new Error(T('伺服器回應錯誤，請稍後再試','Server error. Please try again later.')); }
     if(!out.ok){
       if(/^TOKEN_/.test(out.error)){ store(TOKEN_KEY,null); showLogin(T('登入已過期，請再登入一次','Your sign-in has expired. Please sign in again.')); throw new Error('RELOGIN'); }
+      // 伺服器忙（啱啱有人同時打卡 / 同步緊）：未做任何嘢，等一陣自動再試，最多 3 次
+      if(/^系統忙緊/.test(out.error) && (tryNo||0) < 3){
+        return new Promise(function(res){ setTimeout(res, 1500*((tryNo||0)+1)); }).then(function(){ return call(action, payload, (tryNo||0)+1); });
+      }
       throw new Error(out.error);
     }
     return out.data;
