@@ -120,7 +120,7 @@
 /* ---------------- 狀態 ---------------- */
 var S = { me:null, canAdmin:false, canView:false, today:'', tab:'home',
   schedule:null, records:null, extras:null, detail:null, extraFor:null,
-  admin:{ sub:'schedule', date:'', from:'', to:'', staffId:'', data:null, extraStatus:'Pending', extraList:null },
+  admin:{ sub:'schedule', date:'', from:'', to:'', staffId:'', data:null, extraStatus:'Pending', extraList:null, rv:null },
   cal:{ view:'cal', data:null, sel:'' } };
 var timer = null;
 
@@ -185,6 +185,16 @@ var ERR_EN = [
   [/^搵唔到呢更/, 'Shift not found. It may have been changed — please refresh.'],
   [/^系統忙緊/, 'The system is busy. Please try again in a few seconds.'],
   [/^你冇權限睇呢頁$/, 'You do not have permission to view this page.'],
+  [/^呢更唔屬於你負責嘅客人$/, 'This shift is not for one of your clients.'],
+  [/^唔可以覆核自己嘅更/, 'You cannot review your own shift. Please ask another coordinator or an admin.'],
+  [/^呢個糧期已經鎖定/, 'This pay period is locked. Only an admin can unlock it.'],
+  [/^呢更已經覆核咗/, 'This shift has already been reviewed. Undo it first to change it.'],
+  [/^漏打卡：請填實際工作咗幾多分鐘$/, 'Missed clock-in/out: please enter the minutes actually worked.'],
+  [/^呢更仲有額外時間申請未審批/, 'This shift has an extra-time request waiting. Please review it first.'],
+  [/^搵唔到 worker 時薪/, 'No worker rate found (Hourly rate (Daytime) in the new SE Record Roster).'],
+  [/^搵唔到客人收費/, 'No client fee found (Day shift fee in the Clients tab).'],
+  [/^交通費要係 0 至 1000 之間嘅數字$/, 'Transportation must be a number from 0 to 1000.'],
+  [/^呢更已取消，唔使覆核$/, 'This shift was cancelled – no review needed.'],
   [/^唔可以審批自己嘅申請/, 'You cannot review your own request. Please ask another coordinator or an admin.'],
   [/^呢個申請已經審批過/, 'This request has already been reviewed. Only an admin can change it.'],
   [/^呢個申請唔屬於你負責嘅客人$/, 'This request is not for one of your clients.'],
@@ -641,9 +651,12 @@ function submitExtra(){
 function renderAdmin(){
   var A=S.admin;
   if(!A.date){ A.date=S.today; A.from=addDaysK(S.today,-6); A.to=S.today; A.sFrom=S.today; A.sTo=addDaysK(S.today,6); }
-  var seg='<div class="seg">'+[['schedule',T('員工更表','Staff schedule')],['records',T('打卡紀錄','Time records')],['extra',T('額外時間審批','Extra-time approval')]].map(function(x){
+  var segs=[['schedule',T('員工更表','Staff schedule')],['records',T('打卡紀錄','Time records')],['extra',T('額外時間審批','Extra-time approval')]];
+  if(S.canAdmin) segs.push(['review',T('覆核','Review')]);
+  var seg='<div class="seg">'+segs.map(function(x){
     return '<button class="'+(A.sub===x[0]?'on':'')+'" onclick="S.admin.sub=\''+x[0]+'\';S.admin.data=null;renderAdmin()">'+x[1]+'</button>'; }).join('')+'</div>';
   if(A.sub==='extra') return renderAdminExtra(seg);
+  if(A.sub==='review') return renderAdminReview(seg);
   var isRec = A.sub==='records';
   var q = isRec ? {from:A.from,to:A.to,staffId:A.staffId} : {from:A.sFrom,to:A.sTo,staffId:A.staffId};
   if(!A.data){ page({wide:true, body:seg+'<div class="center" style="min-height:40vh"><div class="spin"></div></div>'});
@@ -720,6 +733,77 @@ function review(id, decision){
   confirmBox(title, esc(e.worker)+'｜'+esc(e.client)+'｜'+minText(e.minutes)+'<br>'+esc(e.reason), ok?T('批准','Approve'):T('拒絕','Reject'), ok?'blue':'red').then(function(yes){
     if(!yes) return; busy(true);
     call('reviewExtra',{requestId:id, decision:decision}).then(function(){ busy(false); toast(ok?T('已批准','Approved'):T('已拒絕','Rejected')); S.admin.extraList=null; renderAdmin(); }).catch(fail);
+  });
+}
+
+/* ---------------- 覆核（Coordinator / Admin） ---------------- */
+var RV_ISSUE={noTime:['漏打卡，要填實際分鐘','Missed clock – enter minutes'],pendingExtra:['額外時間未審批','Extra time pending'],
+  noPayRate:['冇 worker 時薪','No worker rate'],noClientRate:['冇客人收費','No client fee'],deleted:['打卡後日曆被刪','Deleted after clock-in']};
+function money(n){ return n==null||n===''||isNaN(n) ? '—' : '$'+Number(n).toFixed(2); }
+function renderAdminReview(seg){
+  var A=S.admin; if(!A.rv) A.rv={period:'',data:null,todo:true};
+  var R=A.rv;
+  if(!R.data){ page({wide:true, body:seg+'<div class="center" style="min-height:40vh"><div class="spin"></div></div>'});
+    return call('reviewList',{period:R.period}).then(function(d){ R.data=d; if(d.period) R.period=d.period.start; renderAdmin(); }).catch(function(e){
+      if(/未知動作/.test((e&&e.message)||'')){ busy(false); page({wide:true, body:seg+'<div class="card">'+T('伺服器未更新到覆核功能，請 Admin 部署新版本。','The server does not have the review feature yet. Please ask an admin to deploy the new version.')+'</div>'}); return; }
+      fail(e); }); }
+  var d=R.data;
+  if(d.notStarted){ page({wide:true, body:seg+'<div class="card">'+T('覆核由 '+esc(d.firstStart)+' 嗰期開始。','Review starts with the period beginning '+esc(d.firstStart)+'.')+'</div>'}); return; }
+  var opts=(d.periods||[]).map(function(p){ return '<option value="'+p.start+'"'+(p.start===d.period.start?' selected':'')+'>'+dShort(p.start)+' – '+dShort(p.end)+'</option>'; }).join('');
+  var l=d.shifts, done=l.filter(function(s){return s.status;}).length, locked=l.some(function(s){return s.periodId;});
+  var clean=l.filter(function(s){ return s.clean && !s.status && !s.periodId && !s.self; });
+  var filters='<div class="filters"><select class="in" onchange="S.admin.rv.period=this.value;S.admin.rv.data=null;renderAdmin()">'+opts+'</select>'+
+    '<button class="mini '+(R.todo?'ok':'')+'" onclick="S.admin.rv.todo=!S.admin.rv.todo;renderAdmin()">'+T('只顯示未覆核','Only not reviewed')+'</button>'+
+    '<button class="mini ok" onclick="S.admin.rv.data=null;renderAdmin()">'+T('重新整理','Refresh')+'</button>'+
+    (clean.length?'<button class="mini ok" style="background:var(--blue);color:#fff" onclick="rvBulk()">'+T('確認全部冇問題嘅更（'+clean.length+'）','Confirm all clean shifts ('+clean.length+')')+'</button>':'')+'</div>';
+  var stat=function(label,val,color){ return '<div class="stat"><span class="muted small">'+label+'</span><b'+(color?' style="color:var(--'+color+')"':'')+'>'+val+'</b></div>'; };
+  var stats='<div class="stats">'+stat(T('總更數','Shifts'),l.length)+stat(T('已覆核','Reviewed'),done,'green')+stat(T('未覆核','Left'),l.length-done,l.length-done?'red':'')+
+    stat(T('期限','Deadline'),dShort(d.deadline))+(locked?stat(T('狀態','Status'),T('已鎖定','Locked'),'blue'):'')+'</div>';
+  var warn=(d.warnings||[]).length?'<div class="card" style="border-color:#f0c36d;background:#fff8e6">'+d.warnings.map(function(w){return '⚠️ '+esc(w);}).join('<br>')+'</div>':'';
+  var show=R.todo?l.filter(function(s){return !s.status;}):l;
+  var rows=show.length?show.map(rvRow).join(''):'<tr><td colspan="9" class="empty">'+(R.todo&&l.length?T('全部已覆核 ✅','All reviewed ✅'):T('冇資料','No data'))+'</td></tr>';
+  var head=[T('日期','Date'),T('客戶 / 員工','Client / Staff'),T('預定','Scheduled'),T('實際','Actual'),T('額外','Extra'),T('出糧 / 收費','Pay / Bill'),T('交通 HSW / 客','Transport HSW / client'),T('狀態','Status'),T('操作','Action')].map(function(x){ return '<th>'+x+'</th>'; }).join('');
+  page({wide:true, body:seg+filters+stats+warn+'<div class="tbl"><table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<div class="hint" style="margin-top:10px">'+T('出糧 = 預定同實際取較少 + 批准額外時間；收費 = 預定 + 批准額外時間。','Pay = the lower of scheduled and actual, plus approved extra time. Bill = scheduled plus approved extra time.')+'</div>'});
+}
+function rvRow(s){
+  var id=esc(s.id), editable=!s.status && !s.periodId && !s.self;
+  var actual = s.actualMin!=null ? t12(s.clockIn)+' – '+t12(s.clockOut)+'<div class="small muted">'+hmText(s.actualMin)+(s.diff?' ('+(s.diff>0?'+':'')+s.diff+T(' 分',' min')+')':'')+'</div>'
+    : (editable ? '<input id="cm_'+id+'" class="in" type="number" min="1" max="1440" style="width:110px;padding:6px" placeholder="'+T('實際分鐘','Minutes')+'">' : (s.confMin!=null?hmText(s.confMin)+'<div class="small muted">'+T('人手填','Entered')+'</div>':'—'));
+  var issues=(s.issues||[]).map(function(k){ var x=RV_ISSUE[k]; return '<span class="chip amber" style="margin:2px 2px 0 0">'+(x?T(x[0],x[1]):esc(k))+'</span>'; }).join('');
+  var tr = editable
+    ? '<input id="ht_'+id+'" class="in" type="number" step="0.01" min="0" value="'+(s.hswT||0)+'" style="width:80px;padding:6px"> / <input id="ct_'+id+'" class="in" type="number" step="0.01" min="0" value="'+(s.cliT||0)+'" style="width:80px;padding:6px">'
+    : money(s.hswT)+' / '+money(s.cliT);
+  var st = s.periodId ? '<span class="chip blue">'+T('已鎖定','Locked')+'</span>'
+    : s.status==='Coord OK' ? '<span class="chip green">'+T('已確認','Confirmed')+'</span>'
+    : s.status==='No service' ? '<span class="chip red">No service</span>'
+    : '<span class="chip">'+T('未覆核','To review')+'</span>';
+  if(s.reviewedBy) st+='<div class="small muted">'+esc(s.reviewedBy)+'</div>';
+  if(s.note) st+='<div class="small muted wr">'+esc(s.note)+'</div>';
+  var act = s.periodId ? '' : s.self ? '<span class="muted small">'+T('自己嘅更，要其他人覆核','Your own shift – another reviewer needed')+'</span>'
+    : s.status ? '<button class="mini no" onclick="rvSave(\''+id+'\',\'undo\')">'+T('取消確認','Undo')+'</button>'
+    : '<input id="rn_'+id+'" class="in" style="width:140px;padding:6px;margin-bottom:6px" placeholder="'+T('備註（選填）','Note (optional)')+'"><br>'+
+      '<button class="mini ok" onclick="rvSave(\''+id+'\',\'confirm\')">'+T('確認','Confirm')+'</button> '+
+      '<button class="mini no" onclick="rvSave(\''+id+'\',\'noservice\')">No service</button>';
+  return '<tr><td>'+esc(dShort(s.date))+'</td><td>'+esc(s.client)+'<div class="small muted">'+esc(s.worker)+(S.admin.rv.data.isAdmin&&s.ownerName?' · '+esc(s.ownerName):'')+'</div></td>'+
+    '<td>'+t12(s.start)+' – '+t12(s.end)+'</td><td>'+actual+'</td><td>'+(s.extraMin?minText(s.extraMin):'')+(s.pendExtra?'<div class="small" style="color:#9a6b00">'+T('待審批','Pending')+'</div>':'')+'</td>'+
+    '<td>'+(s.payMin!=null?hmText(s.payMin):'—')+'<div class="small muted">'+hmText(s.billMin)+'</div></td><td>'+tr+'</td><td>'+st+(issues?'<div>'+issues+'</div>':'')+'</td><td>'+act+'</td></tr>';
+}
+function rvSave(id, action){
+  var v=function(p){ var el=document.getElementById(p+id); return el?el.value:''; };
+  var body={shiftId:id, action:action, note:v('rn_')};
+  if(action==='confirm'){ if(v('cm_')!=='') body.confirmedMin=Number(v('cm_')); body.hswT=v('ht_'); body.cliT=v('ct_'); }
+  var go2=function(){ busy(true); call('reviewSave',body).then(function(){ busy(false);
+    toast(action==='undo'?T('已取消確認','Undone'):action==='noservice'?T('已標 No service','Marked as no service'):T('已確認','Confirmed'));
+    S.admin.rv.data=null; renderAdmin(); }).catch(fail); };
+  if(action==='noservice') confirmBox(T('標做 No service？','Mark as no service?'), T('Worker 冇到：呢更唔收費、唔出糧。','The worker did not attend: no pay and no charge for this shift.'), 'No service', 'red').then(function(y){ if(y) go2(); });
+  else go2();
+}
+function rvBulk(){
+  var R=S.admin.rv, ids=R.data.shifts.filter(function(s){ return s.clean && !s.status && !s.periodId && !s.self; }).map(function(s){ return s.id; });
+  confirmBox(T('確認 '+ids.length+' 更？','Confirm '+ids.length+' shifts?'), T('只會確認有齊打卡、同預定差唔超過 '+R.data.diffMin+' 分鐘、冇待審批申請嘅更。交通費用 Roster 預設。','Only shifts with both clock times, within '+R.data.diffMin+' minutes of schedule and no pending requests. Transportation uses the Roster default.'), T('確認','Confirm'), 'blue').then(function(y){
+    if(!y) return; busy(true);
+    call('reviewBulk',{ids:ids}).then(function(r){ busy(false); toast(T('已確認 '+r.done+' 更'+(r.skipped?'，跳過 '+r.skipped+' 更':''),'Confirmed '+r.done+(r.skipped?', skipped '+r.skipped:''))); R.data=null; renderAdmin(); }).catch(fail);
   });
 }
 
