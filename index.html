@@ -104,6 +104,35 @@
   .ev.amber{background:var(--amber-l);color:#9a6b00} .ev.gray{background:#eef1f5;color:var(--gray);text-decoration:line-through}
   .more{font-size:10.5px;color:var(--gray);padding-left:2px}
   .wide .cday{min-height:96px}
+  /* Google Calendar 風格月曆 */
+  .gcal{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:14px}
+  .gbar{display:flex;align-items:center;gap:6px;padding:10px 10px 8px}
+  .gbar .gtoday{border:1px solid #c4c9d0;border-radius:99px;padding:6px 14px;font-weight:600;font-size:13.5px;background:#fff}
+  .gbar .garr{width:34px;height:34px;border-radius:50%;font-size:22px;line-height:1;color:#3c4043;background:none}
+  .gbar .garr:hover:not(:disabled){background:#f1f3f4}
+  .gbar .garr:disabled{color:#c4c9d0}
+  .gbar .gtitle{font-size:19px;font-weight:500;margin-left:4px;white-space:nowrap}
+  .gwds,.gmonth{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+  .gwds div{font-size:11px;color:#70757a;text-align:center;font-weight:600;padding:4px 0 2px;border-top:1px solid var(--line)}
+  .gwds div+div{border-left:1px solid var(--line)}
+  .gday{min-height:78px;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:2px 2px 4px;background:#fff;display:flex;flex-direction:column;gap:1px;text-align:left;min-width:0;border-radius:0}
+  .gday:nth-child(7n+1){border-left:0}
+  .gday .gn{align-self:center;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:500;color:#3c4043;margin:2px 0 1px}
+  .gday.out .gn{color:#9aa0a6}
+  .gday .gn{white-space:nowrap}
+  .gday.today .gn{background:var(--blue);color:#fff}
+  .gday.sel{background:var(--blue-l)}
+  .gday.sel.today .gn{box-shadow:0 0 0 2px #fff}
+  .gev{display:flex;align-items:center;gap:4px;font-size:11px;line-height:16px;padding:0 2px;border-radius:4px;white-space:nowrap;overflow:hidden;color:#3c4043}
+  .gev i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--blue)}
+  .gev span{overflow:hidden;text-overflow:ellipsis}
+  .gev.green i{background:var(--green)} .gev.red i{background:var(--red)} .gev.amber i{background:var(--amber)}
+  .gev.gray i{background:#9aa0a6} .gev.gray span{text-decoration:line-through;color:#9aa0a6}
+  .gmore{font-size:11px;color:#3c4043;font-weight:600;padding-left:3px}
+  .wide .gday{min-height:104px}
+  .wide .gev{font-size:12px;line-height:18px}
+  @media(max-width:420px){ .gev i{display:none} .gev{padding:0 2px;font-size:10.5px;background:var(--blue-l);color:var(--blue)} .gbar .gtitle{font-size:17px}
+    .gev.green{background:var(--green-l);color:var(--green)} .gev.red{background:var(--red-l);color:var(--red)} .gev.amber{background:var(--amber-l);color:#9a6b00} .gev.gray{background:#eef1f5} }
   .tog{display:flex;gap:4px;background:#e9eef5;padding:3px;border-radius:10px;width:max-content;margin:2px 0 12px}
   .tog button{padding:7px 16px;border-radius:8px;background:none;font-weight:600;color:var(--gray);font-size:14px}
   .tog button.on{background:#fff;color:var(--blue);box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -121,7 +150,7 @@
 var S = { me:null, canAdmin:false, canView:false, today:'', tab:'home',
   schedule:null, records:null, extras:null, detail:null, extraFor:null,
   admin:{ sub:'schedule', date:'', from:'', to:'', staffId:'', data:null, extraStatus:'Pending', extraList:null, rv:null },
-  cal:{ view:'cal', data:null, sel:'' } };
+  cal:{ view:'cal', data:null, sel:'', month:'' } };
 var timer = null;
 
 /* ---------------- 工具 ---------------- */
@@ -334,7 +363,7 @@ function showLogin(note){
 }
 function signOut(){
   store(TOKEN_KEY,null);
-  S.me=null; S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.detail=null; S.tab='home'; S.cal.data=null; S.cal.sel='';
+  S.me=null; S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.detail=null; S.tab='home'; S.cal.data=null; S.cal.sel=''; S.cal.month='';
   if(window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
   showLogin('');
 }
@@ -464,36 +493,52 @@ function evClass(s){
 function shortTime(hm){ if(!hm) return ''; var p=hm.split(':'), h=+p[0]; return ((h%12)||12)+(p[1]==='00'?'':':'+p[1])+(h<12?'a':'p'); }
 function firstName(n){ return String(n||'').trim().split(/\s+/)[0]; }
 
+function monthKey(k){ return k.slice(0,7); }
+function monthAdd(m,n){ var p=m.split('-'), d=new Date(+p[0], +p[1]-1+n, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+function monthTitle(m){ var p=m.split('-'); return LANG==='en' ? ['January','February','March','April','May','June','July','August','September','October','November','December'][+p[1]-1]+' '+p[0] : p[0]+'年'+(+p[1])+'月'; }
+function calGo(n){ var C=S.cal; C.month = n===0 ? monthKey(C.data.today) : monthAdd(C.month,n);
+  if(n===0) C.sel=C.data.today; else if(monthKey(C.sel)!==C.month) C.sel = C.month===monthKey(C.data.today) ? C.data.today : C.month+'-01';
+  renderCalendar(); }
+
 function renderCalendar(){
   var C=S.cal;
-  if(!C.data){ loading(); return call('calendar',{}).then(function(d){ C.data=d; if(!C.sel) C.sel=d.today; renderCalendar(); }).catch(function(e){
+  if(!C.data){ loading(); return call('calendar',{}).then(function(d){ C.data=d; if(!C.sel) C.sel=d.today; if(!C.month) C.month=monthKey(C.sel); renderCalendar(); }).catch(function(e){
     if(/未知動作/.test((e&&e.message)||'')){ C.view='list'; return renderSchedule(); }   // API 未更新：用返列表
     fail(e);
   }); }
   var d=C.data, mineOnly = d.scope==='mine';
+  if(!C.month) C.month=monthKey(C.sel||d.today);
   var by={};
   d.shifts.forEach(function(s){ (by[s.date]=by[s.date]||[]).push(s); });
   var scopeTxt = mineOnly ? T('你嘅更','Your shifts') : d.scope==='myClients' ? T('你負責嘅客人嘅更','Shifts for your clients') : T('全部員工嘅更','All staff shifts');
-  var body=schedToggle()+'<div class="sec" style="margin-top:4px"><h2>'+scopeTxt+'</h2><span class="muted small">'+dShort(d.from)+' – '+dShort(d.to)+'</span></div>';
-  var wdNames = LANG==='en' ? WD_EN : WD.map(function(x){ return x; });
-  var grid='<div class="cal">'+wdNames.map(function(w){ return '<div class="wd">'+w+'</div>'; }).join('');
-  var max = mineOnly ? 3 : 2;
-  for(var k=d.from; k<=d.to; k=addDaysK(k,1)){
-    var list=by[k]||[], cls='cday'+(k<d.today?' past':'')+(k===d.today?' today':'')+(k===C.sel?' sel':'');
-    var evs=list.slice(0,max).map(function(s){
-      var who = mineOnly ? '' : ' '+firstName(s.worker);   // 自己嘅更：格仔只顯示時間，詳情喺下面
-      return '<span class="ev '+evClass(s)+'">'+shortTime(s.start)+esc(who)+'</span>';
-    }).join('') + (list.length>max ? '<span class="more">+'+(list.length-max)+'</span>' : '');
-    grid+='<button class="'+cls+'" onclick="S.cal.sel=\''+k+'\';renderCalendar()"><span class="dn">'+dParts(k).getDate()+'</span>'+evs+'</button>';
+  var body=schedToggle()+'<div class="sec" style="margin-top:4px"><h2>'+scopeTxt+'</h2><span class="muted small">'+T('可睇到 ','Available ')+dShort(d.from)+' – '+dShort(d.to)+'</span></div>';
+  var canPrev = C.month > monthKey(d.from), canNext = C.month < monthKey(d.to);
+  var bar='<div class="gbar"><button class="gtoday" onclick="calGo(0)">'+T('今天','Today')+'</button>'+
+    '<button class="garr" '+(canPrev?'':'disabled ')+'onclick="calGo(-1)" aria-label="'+T('上個月','Previous month')+'">‹</button>'+
+    '<button class="garr" '+(canNext?'':'disabled ')+'onclick="calGo(1)" aria-label="'+T('下個月','Next month')+'">›</button>'+
+    '<span class="gtitle">'+monthTitle(C.month)+'</span></div>';
+  var wdNames = LANG==='en' ? WD_EN : WD.map(function(x){ return '週'+x; });
+  var head='<div class="gwds">'+wdNames.map(function(w){ return '<div>'+w+'</div>'; }).join('')+'</div>';
+  var first=C.month+'-01', start=addDaysK(first,-dParts(first).getDay());
+  var last=addDaysK(monthAdd(C.month,1)+'-01',-1), stop=addDaysK(last,6-dParts(last).getDay());
+  var max = mineOnly ? 3 : 4, grid='<div class="gmonth">';
+  for(var k=start; k<=stop; k=addDaysK(k,1)){
+    var list=by[k]||[], cls='gday'+(monthKey(k)!==C.month?' out':'')+(k===d.today?' today':'')+(k===C.sel?' sel':'');
+    var shown = list.length>max ? list.slice(0,max-1) : list;
+    var evs=shown.map(function(s){
+      var who = mineOnly ? firstName(s.client) : firstName(s.worker);
+      return '<span class="gev '+evClass(s)+'"><i></i><span>'+shortTime(s.start)+' '+esc(who)+'</span></span>';
+    }).join('') + (list.length>max ? '<span class="gmore">'+T('還有 '+(list.length-shown.length)+' 更','+'+(list.length-shown.length)+' more')+'</span>' : '');
+    var dn=dParts(k).getDate(), lbl = (dn===1 && monthKey(k)!==C.month) ? (LANG==='en'?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][dParts(k).getMonth()]+' 1':(dParts(k).getMonth()+1)+'月1日') : dn;
+    grid+='<button class="'+cls+'" onclick="S.cal.sel=\''+k+'\';'+(monthKey(k)!==C.month?'S.cal.month=\''+monthKey(k)+'\';':'')+'renderCalendar()"><span class="gn"'+(String(lbl).length>2?' style="width:auto;padding:0 6px;border-radius:99px"':'')+'>'+lbl+'</span>'+evs+'</button>';
   }
-  var lastWd=dParts(d.to).getDay();
-  for(var b=lastWd+1;b<=6;b++) grid+='<div class="cday blank"></div>';
   grid+='</div>';
+  var cal='<div class="gcal">'+bar+head+grid+'</div>';
   var sel=by[C.sel]||[];
   var dayList='<div class="sec"><h2>'+(C.sel===d.today?T('今日・','Today · '):'')+dShort(C.sel)+'</h2><span class="muted small">'+T('共 '+sel.length+' 更',sel.length+' shifts')+'</span></div>';
   dayList+= sel.length ? sel.map(function(s){ return s.own ? shiftCard(s,false) : calInfoCard(s); }).join('')
     : '<div class="card empty">'+T('呢日冇更','No shifts on this day')+'</div>';
-  page({wide:!mineOnly, body:body+grid+dayList});
+  page({wide:!mineOnly, body:body+cal+dayList});
 }
 function calInfoCard(s){   // 唔係自己嘅更：只顯示資料，唔可以打卡
   return '<div class="card shift"><div class="ico">'+IC.house+'</div><div style="flex:1;min-width:0">'+
