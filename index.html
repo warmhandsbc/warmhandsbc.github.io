@@ -400,7 +400,7 @@ function showLogin(note){
   });
 }
 function resetState(){
-  S.me=null; S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.admin.rv=null; S.detail=null; S.tab='home'; S.cal.data=null; S.cal.sel=''; S.cal.month=''; S.loadedAt=0; S.form=false;
+  S.me=null; S.schedule=null; S.records=null; S.extras=null; S.coords=null; S.admin.data=null; S.admin.extraList=null; S.admin.rv=null; S.detail=null; S.tab='home'; S.cal.data=null; S.cal.sel=''; S.cal.month=''; S.loadedAt=0; S.form=false;
 }
 function signOut(){
   store(TOKEN_KEY,null);
@@ -477,7 +477,7 @@ function page(o){
 function loading(title){ page({title:title||'', body:'<div class="center" style="min-height:50vh"><div><div class="spin"></div><div class="muted">'+T('載入中…','Loading…')+'</div></div></div>'}); }
 
 function go(tab){ S.tab=tab; S.detail=null; S.form=false; if(needsRefresh()) dropShiftCaches(); render(); }
-function reload(){ S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.cal.data=null; S.loadedAt=0; render(); }
+function reload(){ S.schedule=null; S.records=null; S.extras=null; S.coords=null; S.admin.data=null; S.admin.extraList=null; S.cal.data=null; S.loadedAt=0; render(); }
 
 /* ---------------- 自動更新 ----------------
    更嘅狀態（可唔可以打卡）係載入嗰陣由伺服器計。App 喺背景放耐咗、過咗半夜、
@@ -653,13 +653,26 @@ function renderRecords(){
 }
 
 /* ---------------- 個人資料 ---------------- */
+function coordCard(){
+  if(!S.coords) return '';
+  var h='<div class="sec"><h2>'+T('我嘅 Coordinator','My coordinator')+'</h2></div>';
+  if(!S.coords.length) return h+'<div class="card empty">'+T('暫時搵唔到，有問題請聯絡公司','Not found yet. Please contact the office if you need help.')+'</div>';
+  return h+'<div class="card">'+S.coords.map(function(c,i){
+    return (i?'<div style="height:14px"></div>':'')+
+      '<div class="kv"><span class="muted">'+T('姓名','Name')+'</span><b>'+esc(c.name)+'</b></div>'+
+      '<div class="kv"><span class="muted">Email</span><b>'+(c.email?'<a href="mailto:'+esc(c.email)+'">'+esc(c.email)+'</a>':'—')+'</b></div>'+
+      (S.coords.length>1 && c.clients.length?'<div class="kv"><span class="muted">'+T('負責客人','Clients')+'</span><b style="text-align:right;white-space:normal">'+esc(c.clients.join('、'))+'</b></div>':'');
+  }).join('')+'</div>';
+}
 function renderProfile(){
-  if(!S.extras){ loading(); return call('myExtra',{}).then(function(d){ S.extras=d; renderProfile(); }).catch(fail); }
+  if(!S.extras){ loading(); return Promise.all([call('myExtra',{}), call('myCoord',{}).catch(function(){ return null; })])   // myCoord 失敗（例如 API 未更新）就唔顯示
+    .then(function(r){ S.extras=r[0]; S.coords=r[1]; renderProfile(); }).catch(fail); }
   var body='<div class="card"><div class="kv"><span class="muted">'+T('姓名','Name')+'</span><b>'+esc(S.me.name)+'</b></div>'+
     '<div class="kv"><span class="muted">'+T('員工編號','Staff ID')+'</span><b>'+esc(S.me.staffId)+'</b></div>'+
     '<div class="kv"><span class="muted">'+T('登入帳戶','Signed in as')+'</span><b>'+esc(S.me.email)+'</b></div>'+
     '<div class="kv"><span class="muted">'+T('身分','Role')+'</span><b>'+esc(S.me.role)+'</b></div>'+
     '<div class="kv"><span class="muted">'+T('語言','Language')+'</span><b>'+langBtn()+'</b></div></div>'+
+    coordCard()+
     '<div class="sec"><h2>'+T('我嘅額外時間申請','My extra-time requests')+'</h2></div>';
   body+= S.extras.length ? S.extras.map(function(e){ var st=extraStatus(e.status);
     return '<div class="card"><div style="display:flex;justify-content:space-between"><b>'+esc(e.client)+'</b><span class="chip '+st[1]+'">'+st[0]+'</span></div>'+
