@@ -147,7 +147,7 @@
 
 <script>
 /* ---------------- 狀態 ---------------- */
-var S = { me:null, canAdmin:false, canView:false, today:'', tab:'home',
+var S = { me:null, canAdmin:false, canView:false, today:'', tab:'home', loadedAt:0, form:false,
   schedule:null, records:null, extras:null, detail:null, extraFor:null,
   admin:{ sub:'schedule', date:'', from:'', to:'', staffId:'', data:null, extraStatus:'Pending', extraList:null, rv:null },
   cal:{ view:'cal', data:null, sel:'', month:'' } };
@@ -277,8 +277,12 @@ function trNote(n){
   if((m=n.match(/^⚠️ Calendar changed after clock-in \(calendar now: (.*)\)$/))) return '⚠️ 打卡後日曆有改動（而家日曆：'+m[1].replace('cancelled','已取消')+'）';
   return n;
 }
+/* 遲到未打卡：API 可以畀 late:true；否則睇 label（中文「遲到」或者英文 late） */
+function isLate(s){
+  return s.state==='open' && (s.late===true || /遲到|\blate\b/i.test(String(s.label||'')));
+}
 function stateLabel(s){
-  var late = s.state==='open' && String(s.label||'').indexOf('遲到')>=0;
+  var late = isLate(s);
   switch(s.state){
     case 'upcoming': return s.date===S.today ? T('即將開始','Starting soon') : T('未開始','Not started');
     case 'open': return late ? T('遲到未打卡','Late – not clocked in') : T('可以打卡','Ready to clock in');
@@ -296,15 +300,28 @@ function extraStatus(st){
 }
 function minText(n){ return n+T(' 分鐘',' min'); }
 
-function tokenExp(t){
+function tokenInfo(t){
   try{ var p=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(p.length%4) p+='=';
-       return JSON.parse(decodeURIComponent(escape(atob(p)))).exp*1000; }catch(e){ return 0; }
+       return JSON.parse(decodeURIComponent(escape(atob(p)))) || {}; }catch(e){ return {}; }
 }
+function tokenExp(t){ return (tokenInfo(t).exp||0)*1000; }
 function getToken(){ var t=load(TOKEN_KEY); return (t && tokenExp(t) > Date.now()+60000) ? t : null; }
 
-function call(action, payload, tryNo){
+/* 登入過期（Google 登入只維持 1 個鐘）：顯示登入畫面，登入返之後返去原本畫面、自動繼續未完成嘅動作。
+   超過 RESUME_MS 先登入返就唔自動繼續（例如收工打卡），免得記錯時間。 */
+var RESUME_MS = 3*60000;
+var waiters = [];
+function needLogin(){
+  return new Promise(function(res, rej){
+    waiters.push({ res:res, rej:rej, at:Date.now(), busy:!!document.querySelector('#layer .busy') });
+    if(waiters.length===1) showLogin(T('登入已過期，請再登入一次。登入後會自動繼續。','Your sign-in has expired. Please sign in again – we\'ll continue where you left off.'));
+  });
+}
+function dropWaiters(){ waiters.splice(0).forEach(function(w){ w.rej(new Error('RELOGIN')); }); }
+
+function call(action, payload, tryNo, relogged){
   var tok=getToken();
-  if(!tok){ showLogin(T('登入已過期，請再登入一次','Your sign-in has expired. Please sign in again.')); return Promise.reject(new Error('RELOGIN')); }
+  if(!tok) return needLogin().then(function(){ return call(action, payload, tryNo, true); });
   return fetch(API_URL, {
     method:'POST', redirect:'follow',
     headers:{'Content-Type':'text/plain;charset=utf-8'},          // 簡單請求，唔使 CORS preflight
@@ -312,10 +329,15 @@ function call(action, payload, tryNo){
   }).then(function(r){ return r.text(); }).then(function(txt){
     var out; try{ out=JSON.parse(txt); }catch(e){ throw new Error(T('伺服器回應錯誤，請稍後再試','Server error. Please try again later.')); }
     if(!out.ok){
-      if(/^TOKEN_/.test(out.error)){ store(TOKEN_KEY,null); showLogin(T('登入已過期，請再登入一次','Your sign-in has expired. Please sign in again.')); throw new Error('RELOGIN'); }
+      if(/^TOKEN_/.test(out.error)){
+        store(TOKEN_KEY,null);
+        // 啱啱登入返都仲唔得：唔再自動重試，免得一直兜圈
+        if(relogged){ showLogin(T('登入已過期，請再登入一次','Your sign-in has expired. Please sign in again.')); throw new Error('RELOGIN'); }
+        return needLogin().then(function(){ return call(action, payload, tryNo, true); });
+      }
       // 伺服器忙（啱啱有人同時打卡 / 同步緊）：未做任何嘢，等一陣自動再試，最多 3 次
       if(/^系統忙緊/.test(out.error) && (tryNo||0) < 3){
-        return new Promise(function(res){ setTimeout(res, 1500*((tryNo||0)+1)); }).then(function(){ return call(action, payload, (tryNo||0)+1); });
+        return new Promise(function(res){ setTimeout(res, 1500*((tryNo||0)+1)); }).then(function(){ return call(action, payload, (tryNo||0)+1, relogged); });
       }
       throw new Error(out.error);
     }
@@ -338,7 +360,23 @@ function initGis(cb){
   })();
 }
 function onCredential(resp){
+  var newEmail=String(tokenInfo(resp.credential).email||'').toLowerCase();
+  var sameUser=S.me && newEmail && String(S.me.email||'').toLowerCase()===newEmail;
   store(TOKEN_KEY, resp.credential);
+  var ws=waiters.splice(0);
+  if(sameUser){
+    // 同一個人登入返：返去原本畫面，繼續未完成嘅動作
+    var now=Date.now(), fresh=ws.filter(function(w){ return now-w.at < RESUME_MS; });
+    render();
+    if(fresh.some(function(w){ return w.busy; })) busy(true);
+    ws.forEach(function(w){
+      if(fresh.indexOf(w)>=0) w.res();
+      else w.rej(new Error(T('登入用咗太耐，請再撳一次','Sign-in took a while. Please tap the button again.')));
+    });
+    return;
+  }
+  ws.forEach(function(w){ w.rej(new Error('RELOGIN')); });
+  if(S.me) resetState();   // 換咗另一個帳戶：由頭載入
   start();
 }
 function brandHtml(){
@@ -361,9 +399,13 @@ function showLogin(note){
     google.accounts.id.prompt();
   });
 }
+function resetState(){
+  S.me=null; S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.admin.rv=null; S.detail=null; S.tab='home'; S.cal.data=null; S.cal.sel=''; S.cal.month=''; S.loadedAt=0; S.form=false;
+}
 function signOut(){
   store(TOKEN_KEY,null);
-  S.me=null; S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.detail=null; S.tab='home'; S.cal.data=null; S.cal.sel=''; S.cal.month='';
+  dropWaiters();
+  resetState();
   if(window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
   showLogin('');
 }
@@ -389,7 +431,7 @@ function payChip(s){ return s.payment ? '<span class="chip '+(s.payment.indexOf(
 function noteOf(s){ return s.syncNote ? '<div class="small" style="margin-top:4px;color:'+(s.syncNote.indexOf('⚠️')>=0?'#9a6b00':'var(--gray)')+';white-space:normal;max-width:260px">'+esc(trNote(s.syncNote))+'</div>' : ''; }
 function chipFor(s){
   var c={upcoming:'',open:'blue',working:'green',done:'green',missed:'red',missedOut:'red',cancelled:'',invalid:'amber'}[s.state]||'';
-  if(s.state==='open' && String(s.label||'').indexOf('遲到')>=0) c='amber';
+  if(isLate(s)) c='amber';
   var h='<span class="chip '+c+'">'+esc(stateLabel(s))+'</span>';
   if(s.flag) h+=' <span class="chip amber">'+esc(trFlag(s.flag))+'</span>';
   return h;
@@ -413,7 +455,7 @@ function getLoc(){
     if(!navigator.geolocation) return res({});
     var done=false; var t=setTimeout(function(){ if(!done){done=true;res({});} }, 8000);
     navigator.geolocation.getCurrentPosition(function(p){ if(done) return; done=true; clearTimeout(t); res({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}); },
-      function(){ if(done) return; done=true; clearTimeout(t); res({}); }, {enableHighAccuracy:true, timeout:7000, maximumAge:60000});
+      function(){ if(done) return; done=true; clearTimeout(t); res({}); }, {enableHighAccuracy:false, timeout:7000, maximumAge:60000});
   });
 }
 function fail(e){ busy(false); var m=(e&&e.message)||String(e); if(m==='RELOGIN') return; toast(trServer(m), true); }
@@ -434,8 +476,52 @@ function page(o){
 }
 function loading(title){ page({title:title||'', body:'<div class="center" style="min-height:50vh"><div><div class="spin"></div><div class="muted">'+T('載入中…','Loading…')+'</div></div></div>'}); }
 
-function go(tab){ S.tab=tab; S.detail=null; render(); }
-function reload(){ S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.cal.data=null; render(); }
+function go(tab){ S.tab=tab; S.detail=null; S.form=false; if(needsRefresh()) dropShiftCaches(); render(); }
+function reload(){ S.schedule=null; S.records=null; S.extras=null; S.admin.data=null; S.admin.extraList=null; S.cal.data=null; S.loadedAt=0; render(); }
+
+/* ---------------- 自動更新 ----------------
+   更嘅狀態（可唔可以打卡）係載入嗰陣由伺服器計。App 喺背景放耐咗、過咗半夜、
+   或者有更到咗最早打卡時間，就靜靜重新載入，唔使員工自己撳重新整理。 */
+var STALE_MS = 5*60000;
+function keyOf(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function msAt(k, hm){ var d=dParts(k), p=String(hm).split(':'); d.setHours(+p[0], +p[1]||0, 0, 0); return d.getTime(); }
+function markLoaded(){ if(!S.loadedAt) S.loadedAt=Date.now(); }
+function needsRefresh(){
+  var now=Date.now(), L=S.loadedAt;
+  if(!L) return false;
+  if(now-L > STALE_MS) return true;
+  if(keyOf(new Date(L))!==keyOf(new Date(now))) return true;          // 過咗半夜
+  return [S.schedule&&S.schedule.shifts, S.cal.data&&S.cal.data.shifts].some(function(l){
+    return l && l.some(function(s){                                     // 載入之後先到最早打卡時間
+      if(s.state!=='upcoming' || !s.date || !s.earliestClockIn) return false;
+      var t=msAt(s.date, s.earliestClockIn); return L < t && t <= now;
+    });
+  });
+}
+function dropShiftCaches(){ S.schedule=null; S.records=null; S.cal.data=null; S.loadedAt=0; }
+/* 管理頁、填緊表、有彈出視窗或者登入畫面嗰陣唔好自動換畫面 */
+function canAutoRender(){
+  return !!S.me && !S.form && S.tab!=='admin' && !document.getElementById('layer').innerHTML && !document.getElementById('gbtn');
+}
+var refreshing=false;
+function autoRefresh(){
+  if(refreshing || document.hidden || !canAutoRender() || !needsRefresh()) return;
+  refreshing=true;
+  var jobs=[];
+  if(S.schedule) jobs.push(call('myShifts',{view:'schedule'}).then(function(d){ S.schedule=d; S.today=d.today; }));
+  if(S.cal.data) jobs.push(call('calendar',{}).then(function(d){ S.cal.data=d; }));
+  if(S.records){
+    if(S.tab==='records' && !S.detail) jobs.push(call('myShifts',{view:'records'}).then(function(d){ S.records=d; }));
+    else S.records=null;                                                // 下次打開紀錄頁先載
+  }
+  Promise.all(jobs).then(function(){
+    S.loadedAt=Date.now();
+    if(canAutoRender()) render();
+  }).catch(function(){ /* 靜靜失敗，下一分鐘再試 */ }).then(function(){ refreshing=false; });
+}
+document.addEventListener('visibilitychange', function(){ if(!document.hidden) autoRefresh(); });
+window.addEventListener('pageshow', function(){ autoRefresh(); });
+setInterval(function(){ autoRefresh(); }, 60000);
 
 function render(){
   if(S.detail) return renderDetail();
@@ -457,7 +543,7 @@ function shiftCard(s, showDate){
 }
 
 /* ---------------- 首頁 ---------------- */
-function loadSchedule(){ return call('myShifts',{view:'schedule'}).then(function(d){ S.schedule=d; S.today=d.today; return d; }); }
+function loadSchedule(){ return call('myShifts',{view:'schedule'}).then(function(d){ S.schedule=d; S.today=d.today; markLoaded(); return d; }); }
 function renderHome(){
   if(!S.schedule){ loading(); return loadSchedule().then(renderHome).catch(fail); }
   var list=S.schedule.shifts.filter(function(s){ return s.date===S.today || s.state==='working'; });
@@ -488,7 +574,7 @@ function renderSchedule(){
 
 function evClass(s){
   return {done:'green',working:'green',missed:'red',missedOut:'red',cancelled:'gray',invalid:'amber'}[s.state] ||
-    (s.state==='open' && String(s.label||'').indexOf('遲到')>=0 ? 'amber' : '');
+    (isLate(s) ? 'amber' : '');
 }
 function shortTime(hm){ if(!hm) return ''; var p=hm.split(':'), h=+p[0]; return ((h%12)||12)+(p[1]==='00'?'':':'+p[1])+(h<12?'a':'p'); }
 function firstName(n){ return String(n||'').trim().split(/\s+/)[0]; }
@@ -502,7 +588,7 @@ function calGo(n){ var C=S.cal; C.month = n===0 ? monthKey(C.data.today) : month
 
 function renderCalendar(){
   var C=S.cal;
-  if(!C.data){ loading(); return call('calendar',{}).then(function(d){ C.data=d; if(!C.sel) C.sel=d.today; if(!C.month) C.month=monthKey(C.sel); renderCalendar(); }).catch(function(e){
+  if(!C.data){ loading(); return call('calendar',{}).then(function(d){ C.data=d; markLoaded(); if(!C.sel) C.sel=d.today; if(!C.month) C.month=monthKey(C.sel); renderCalendar(); }).catch(function(e){
     if(/未知動作/.test((e&&e.message)||'')){ C.view='list'; return renderSchedule(); }   // API 未更新：用返列表
     fail(e);
   }); }
@@ -551,7 +637,7 @@ function calInfoCard(s){   // 唔係自己嘅更：只顯示資料，唔可以�
 
 /* ---------------- 紀錄 ---------------- */
 function renderRecords(){
-  if(!S.records){ loading(); return call('myShifts',{view:'records'}).then(function(d){ S.records=d; renderRecords(); }).catch(fail); }
+  if(!S.records){ loading(); return call('myShifts',{view:'records'}).then(function(d){ S.records=d; markLoaded(); renderRecords(); }).catch(fail); }
   var l=S.records.shifts, tot=0;
   l.forEach(function(s){ if(s.actualHrs) tot+=Number(s.actualHrs); });
   var body='<div class="stats"><div class="stat"><span class="muted small">'+T('更數','Shifts')+'</span><b>'+l.length+'</b></div>'+
@@ -598,6 +684,7 @@ function replaceShift(v){
 }
 
 function renderDetail(){
+  S.form=false;
   var s=findShift(S.detail); if(!s){ S.detail=null; return render(); }
   var title={working:T('工作進行中','Shift in progress'),done:T('完成工作','Shift completed')}[s.state]||T('工作詳情','Shift details');
   var map='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.address||'');
@@ -680,6 +767,7 @@ function openExtra(){
     '<div style="height:18px"></div><button class="btn" onclick="submitExtra()">'+T('提交申請','Submit request')+'</button>'+
     '<div class="hint" style="margin-top:12px">'+T('提交後由管理員審批，批准後會計入呢更嘅時數','Your request will be reviewed. Once approved, it is added to this shift\'s hours.')+'</div>';
   page({title:T('申請額外工作時間','Request extra time'), back:'renderDetail()', body:body});
+  S.form=true;   // 填緊表：唔好自動更新蓋咗佢
 }
 function submitExtra(){
   var s=findShift(S.detail);
