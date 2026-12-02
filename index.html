@@ -853,6 +853,7 @@ function rvBulk(){
 }
 
 /* ---------------- 開始 ---------------- */
+var DEEP_DAY=(location.search.match(/[?&]d=(\d{4}-\d{2}-\d{2})/)||[])[1]||'';   // 提醒 email 條連結：?d=YYYY-MM-DD 直接開嗰日
 function start(){
   document.documentElement.lang = LANG==='en' ? 'en' : 'zh-Hant';
   document.title = T('Warm Hands 員工打卡','Warm Hands Staff Clock-in');
@@ -861,6 +862,8 @@ function start(){
   document.getElementById('app').innerHTML='<div class="center"><div><div class="spin"></div><div class="muted">'+T('載入中…','Loading…')+'</div></div></div>';
   call('me',{}).then(function(d){
     S.me=d.me; S.today=d.today; S.canAdmin=d.canAdmin; S.canView=d.canView;
+    if(DEEP_DAY){ S.tab='schedule'; S.cal.view='cal'; S.cal.sel=DEEP_DAY; S.cal.month=DEEP_DAY.slice(0,7); S.cal.data=null; DEEP_DAY='';
+      try{ history.replaceState(null,'',location.pathname); }catch(e){} }
     render();
   }).catch(function(e){
     var msg=(e&&e.message)||String(e), m=msg.match(/NOT_REGISTERED:(.*)$/);
