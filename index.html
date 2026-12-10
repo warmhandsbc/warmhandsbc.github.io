@@ -875,7 +875,7 @@ function review(id, decision){
 
 /* ---------------- 覆核（Coordinator / Admin） ---------------- */
 var RV_ISSUE={noTime:['漏打卡，要填實際分鐘','Missed clock – enter minutes'],pendingExtra:['額外時間未審批','Extra time pending'],
-  noPayRate:['冇 worker 時薪','No worker rate'],noClientRate:['冇客人收費','No client fee'],deleted:['打卡後日曆被刪','Deleted after clock-in']};
+  noPayRate:['冇 worker 時薪（撳「調整」填）','No worker rate (use Adjust)'],noClientRate:['冇客人收費（撳「調整」填）','No client rate (use Adjust)'],deleted:['打卡後日曆被刪','Deleted after clock-in']};
 function money(n){ return n==null||n===''||isNaN(n) ? '—' : '$'+Number(n).toFixed(2); }
 function renderAdminReview(seg){
   var A=S.admin; if(!A.rv) A.rv={period:'',data:null,todo:true};
@@ -921,15 +921,37 @@ function rvRow(s){
     : s.status ? '<button class="mini no" onclick="rvSave(\''+id+'\',\'undo\')">'+T('取消確認','Undo')+'</button>'
     : '<input id="rn_'+id+'" class="in" style="width:140px;padding:6px;margin-bottom:6px" placeholder="'+T('備註（選填）','Note (optional)')+'"><br>'+
       '<button class="mini ok" onclick="rvSave(\''+id+'\',\'confirm\')">'+T('確認','Confirm')+'</button> '+
+      '<button class="mini" onclick="rvToggleAdj(\''+id+'\')">'+T('調整','Adjust')+'</button> '+
       '<button class="mini no" onclick="rvSave(\''+id+'\',\'noservice\')">No service</button>';
   return '<tr><td>'+esc(dShort(s.date))+'</td><td>'+esc(s.client)+'<div class="small muted">'+esc(s.worker)+(S.admin.rv.data.isAdmin&&s.ownerName?' · '+esc(s.ownerName):'')+'</div></td>'+
     '<td>'+t12(s.start)+' – '+t12(s.end)+'</td><td>'+actual+'</td><td>'+(s.extraMin?minText(s.extraMin):'')+(s.pendExtra?'<div class="small" style="color:#9a6b00">'+T('待審批','Pending')+'</div>':'')+'</td>'+
-    '<td>'+(s.payMin!=null?hmText(s.payMin):'—')+'<div class="small muted">'+hmText(s.billMin)+'</div></td><td>'+tr+'</td><td>'+st+(issues?'<div>'+issues+'</div>':'')+'</td><td>'+act+'</td></tr>';
+    '<td>'+(s.payMin!=null?hmText(s.payMin):'—')+(s.payNight?'<span class="small muted"> ('+T('夜 ','night ')+hmText(s.payNight)+')</span>':'')+
+      '<div class="small muted">'+hmText(s.billMin)+(s.billNight?' ('+T('夜 ','night ')+hmText(s.billNight)+')':'')+'</div>'+
+      '<div class="small muted">'+money(s.payRate)+' / '+money(s.clientRate)+'</div></td><td>'+tr+'</td><td>'+st+(issues?'<div>'+issues+'</div>':'')+'</td><td>'+act+'</td></tr>'+
+    (editable?rvAdjRow(s):'');
 }
+/* 調整：逐更改出糧 / 收費時數同價錢（冇 Roster 價錢時一定要填） */
+function rvAdjRow(s){
+  var id=esc(s.id), need=(s.issues||[]).some(function(k){ return k==='noPayRate'||k==='noClientRate'; });
+  var hrs=function(m){ return m==null?'':String(Math.round(m/60*100)/100); }, val=function(v){ return v==null||v===''?'':String(v); };
+  var f=function(key,label,def,step){ return '<label class="small" style="display:inline-block;margin:0 10px 6px 0">'+label+'<br><input id="'+key+'_'+id+'" data-def="'+esc(def)+'" class="in" type="number" step="'+(step||'0.01')+'" min="0" value="'+esc(def)+'" style="width:96px;padding:6px"></label>'; };
+  return '<tr id="adj_'+id+'" style="'+(need?'':'display:none;')+'background:#f7f9fc"><td colspan="9">'+
+    '<div class="small" style="margin-bottom:6px"><b>'+T('調整呢更','Adjust this shift')+'</b> — '+T('空白 = 用系統計嘅數；改咗時數或者價錢要喺備註寫原因。夜更 = ','Blank = use the calculated value; write a note if you change hours or rates. Night = ')+esc((S.admin.rv.data.night||{}).s||'20:00')+'–'+esc((S.admin.rv.data.night||{}).e||'07:00')+'</div>'+
+    f('ph',T('出糧時數','Pay hours'),s.payMin!=null?hrs(s.payMin):'')+f('bh',T('收費時數','Bill hours'),hrs(s.billMin))+
+    f('pr',T('Worker 時薪（日）','Worker rate (day)'),val(s.payRate))+f('prn',T('Worker 時薪（夜）','Worker rate (night)'),val(s.payRateN))+
+    f('cr',T('客人收費（日）','Client rate (day)'),val(s.clientRate))+f('crn',T('客人收費（夜）','Client rate (night)'),val(s.clientRateN))+
+    '</td></tr>';
+}
+function rvToggleAdj(id){ var r=document.getElementById('adj_'+id); if(r) r.style.display = r.style.display==='none' ? '' : 'none'; }
 function rvSave(id, action){
   var v=function(p){ var el=document.getElementById(p+id); return el?el.value:''; };
   var body={shiftId:id, action:action, note:v('rn_')};
-  if(action==='confirm'){ if(v('cm_')!=='') body.confirmedMin=Number(v('cm_')); body.hswT=v('ht_'); body.cliT=v('ct_'); }
+  if(action==='confirm'){ if(v('cm_')!=='') body.confirmedMin=Number(v('cm_')); body.hswT=v('ht_'); body.cliT=v('ct_');
+    var changed=false;
+    [['ph','payHrs'],['bh','billHrs'],['pr','payRate'],['prn','payRateN'],['cr','clientRate'],['crn','clientRateN']].forEach(function(k){
+      var el=document.getElementById(k[0]+'_'+id); if(!el || el.value==='' || el.value===el.getAttribute('data-def')) return;
+      body[k[1]]=el.value; if(el.getAttribute('data-def')!=='') changed=true; });
+    if(changed && !String(body.note||'').trim()){ toast(T('改咗時數或者價錢，請喺備註寫原因','Please write a note for the change')); return; } }
   var go2=function(){ busy(true); call('reviewSave',body).then(function(){ busy(false);
     toast(action==='undo'?T('已取消確認','Undone'):action==='noservice'?T('已標 No service','Marked as no service'):T('已確認','Confirmed'));
     S.admin.rv.data=null; renderAdmin(); }).catch(fail); };
