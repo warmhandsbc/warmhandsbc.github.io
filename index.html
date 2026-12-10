@@ -779,8 +779,8 @@ function submitExtra(){
   if(!reason){ toast(T('請填寫原因','Please enter a reason.'), true); return; }
   busy(true);
   call('requestExtra',{shiftId:s.id, minutes:min, reason:reason}).then(function(r){
-    busy(false); s.extras=(s.extras||[]).concat([{id:r.requestId,minutes:min,status:'Pending',reason:reason}]);
-    S.extras=null; toast(T('已提交，等待審批','Submitted – waiting for approval')); renderDetail();
+    busy(false); var st=r.status||'Pending'; s.extras=(s.extras||[]).concat([{id:r.requestId,minutes:min,status:st,reason:reason}]);
+    S.extras=null; toast(st==='Approved'?T('已自動批准','Approved automatically'):T('已提交，等待審批','Submitted – waiting for approval')); renderDetail();
   }).catch(fail);
 }
 
