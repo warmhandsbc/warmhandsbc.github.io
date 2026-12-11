@@ -169,6 +169,7 @@ var IC = {
   stop:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>',
   tick:'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   plus:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>',
+  doc:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/></svg>',
   refresh:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>'
 };
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -682,7 +683,7 @@ function openShift(id){ S.detail=id; renderDetail(); }
 function closeDetail(){ S.detail=null; render(); }
 function replaceShift(v){
   [S.schedule&&S.schedule.shifts, S.records&&S.records.shifts, S.cal.data&&S.cal.data.shifts].forEach(function(l){
-    if(l) for(var j=0;j<l.length;j++) if(l[j].id===v.id){ var ex=l[j].extras, own=l[j].own; l[j]=Object.assign({},v,{extras:ex,own:own}); } });
+    if(l) for(var j=0;j<l.length;j++) if(l[j].id===v.id){ var ex=l[j].extras, own=l[j].own, lk=l[j].links; l[j]=Object.assign({},v,{extras:ex,own:own,links:lk}); } });
 }
 
 function renderDetail(){
@@ -694,6 +695,10 @@ function renderDetail(){
     (s.address?'<a class="small" href="'+map+'" target="_blank" rel="noopener">'+esc(s.address)+'</a>':'')+'</div></div>'+
     (s.coordName||s.coordEmail?'<div class="row"><div class="ri">'+IC.user+'</div><div style="min-width:0"><div class="muted small">Coordinator</div><div style="font-weight:600">'+esc(s.coordName||'')+'</div>'+
       (s.coordEmail?s.coordEmail.split(/\s*,\s*/).map(function(e){ return '<a class="small" href="mailto:'+esc(e)+'">'+esc(e)+'</a>'; }).join('<br>'):'')+'</div></div>':'');
+  var lk=s.links||{};   // 客人 Care Plan / Daily Log（由 Care Plan master 讀）
+  if(lk.carePlan||lk.dailyLog) body+='<div style="display:flex;gap:8px;margin:10px 0 4px">'+
+    (lk.carePlan?'<a class="btn ghost" style="font-size:15px;padding:10px" href="'+esc(lk.carePlan)+'" target="_blank" rel="noopener">'+IC.doc+'Care Plan</a>':'')+
+    (lk.dailyLog?'<a class="btn ghost" style="font-size:15px;padding:10px" href="'+esc(lk.dailyLog)+'" target="_blank" rel="noopener">'+IC.doc+'Daily Log</a>':'')+'</div>';
 
   if(s.state==='working'){
     body+='<div class="row" style="background:var(--green-l);margin:8px -16px;padding:14px 16px"><div class="ri" style="color:var(--green)">'+IC.clock+'</div><div><div class="muted small">'+T('開始時間','Started at')+'</div><div class="big">'+t12(s.clockIn)+'</div><div class="muted small">'+T('(已打卡)','(Clocked in)')+'</div></div></div>'+
