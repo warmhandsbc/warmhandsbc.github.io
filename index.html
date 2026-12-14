@@ -88,6 +88,24 @@
   .mini{padding:6px 12px;border-radius:8px;font-size:13px;font-weight:700}
   .mini.ok{background:var(--blue-l);color:var(--blue)} .mini.no{background:var(--red-l);color:var(--red)}
   .stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  /* 覆核：卡片列（唔使左右碌） */
+  .rvl{display:flex;flex-direction:column;gap:8px}
+  .rvc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:140px minmax(140px,1.2fr) minmax(150px,1.2fr) minmax(160px,1.3fr) minmax(160px,1.3fr) auto;gap:6px 16px;align-items:center;font-size:14px}
+  .rvc.need{border-left:4px solid #f0a500}
+  .rvc.ok{border-left:4px solid var(--green)}
+  .rvc .lb{display:none;font-size:11.5px;color:var(--gray);font-weight:600}
+  .rvc .acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
+  .rvc .sub{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;align-items:center;border-top:1px dashed var(--line);padding-top:6px}
+  .rvc .acts .mini{padding:8px 12px}
+  @media(max-width:1000px){ .rvc{grid-template-columns:1fr 1fr} .rvc .lb{display:block} .rvc .acts{grid-column:1/-1;justify-content:flex-start} }
+  @media(max-width:520px){ .rvc{grid-template-columns:1fr} }
+  .modal .box.big{max-width:680px;max-height:calc(100vh - 40px);overflow:auto}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 14px;background:#f6f8fb;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:14px}
+  .kv span{display:block;font-size:11.5px;color:var(--gray);font-weight:600}
+  .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+  .fgrid label{font-size:12.5px;color:var(--gray);font-weight:600}
+  .fgrid .in,.modal .in{padding:8px 10px;font-size:15px;margin-top:3px}
+  .msec{font-weight:700;margin:14px 0 6px;font-size:14px}
   .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-width:96px}
   .stat b{display:block;font-size:20px}
   /* calendar */
@@ -903,61 +921,109 @@ function renderAdminReview(seg){
     stat(T('期限','Deadline'),dShort(d.deadline))+(locked?stat(T('狀態','Status'),T('已鎖定','Locked'),'blue'):'')+'</div>';
   var warn=(d.warnings||[]).length?'<div class="card" style="border-color:#f0c36d;background:#fff8e6">'+d.warnings.map(function(w){return '⚠️ '+esc(w);}).join('<br>')+'</div>':'';
   var show=R.todo?l.filter(function(s){return !s.status;}):l;
-  var rows=show.length?show.map(rvRow).join(''):'<tr><td colspan="9" class="empty">'+(R.todo&&l.length?T('全部已覆核 ✅','All reviewed ✅'):T('冇資料','No data'))+'</td></tr>';
-  var head=[T('日期','Date'),T('客戶 / 員工','Client / Staff'),T('預定','Scheduled'),T('實際','Actual'),T('額外','Extra'),T('出糧 / 收費','Pay / Bill'),T('交通 HSW / 客','Transport HSW / client'),T('狀態','Status'),T('操作','Action')].map(function(x){ return '<th>'+x+'</th>'; }).join('');
-  page({wide:true, body:seg+filters+stats+warn+'<div class="tbl"><table><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+  var rows=show.length?show.map(rvRow).join(''):'<div class="card empty">'+(R.todo&&l.length?T('全部已覆核 ✅','All reviewed ✅'):T('冇資料','No data'))+'</div>';
+  page({wide:true, body:seg+filters+stats+warn+'<div class="rvl">'+rows+'</div>'+
     '<div class="hint" style="margin-top:10px">'+T('出糧 = 預定同實際取較少 + 批准額外時間；收費 = 預定 + 批准額外時間。','Pay = the lower of scheduled and actual, plus approved extra time. Bill = scheduled plus approved extra time.')+'</div>'});
 }
-function rvRow(s){
-  var id=esc(s.id), editable=!s.status && !s.periodId && !s.self;
-  var actual = s.actualMin!=null ? t12(s.clockIn)+' – '+t12(s.clockOut)+'<div class="small muted">'+hmText(s.actualMin)+(s.diff?' ('+(s.diff>0?'+':'')+s.diff+T(' 分',' min')+')':'')+'</div>'
-    : (editable ? '<input id="cm_'+id+'" class="in" type="number" min="1" max="1440" style="width:110px;padding:6px" placeholder="'+T('實際分鐘','Minutes')+'">' : (s.confMin!=null?hmText(s.confMin)+'<div class="small muted">'+T('人手填','Entered')+'</div>':'—'));
-  var issues=(s.issues||[]).map(function(k){ var x=RV_ISSUE[k]; return '<span class="chip amber" style="margin:2px 2px 0 0">'+(x?T(x[0],x[1]):esc(k))+'</span>'; }).join('');
-  var tr = editable
-    ? '<input id="ht_'+id+'" class="in" type="number" step="0.01" min="0" value="'+(s.hswT||0)+'" style="width:80px;padding:6px"> / <input id="ct_'+id+'" class="in" type="number" step="0.01" min="0" value="'+(s.cliT||0)+'" style="width:80px;padding:6px">'
-    : money(s.hswT)+' / '+money(s.cliT);
+function rvFind(id){ return ((S.admin.rv.data||{}).shifts||[]).filter(function(x){ return x.id===id; })[0]; }
+function rvIssues(s){ return (s.issues||[]).map(function(k){ var x=RV_ISSUE[k]; return '<span class="chip amber" style="margin:2px 2px 0 0">'+(x?T(x[0],x[1]):esc(k))+'</span>'; }).join(''); }
+function rvStatus(s){
   var st = s.periodId ? '<span class="chip blue">'+T('已鎖定','Locked')+'</span>'
     : s.status==='Coord OK' ? '<span class="chip green">'+T('已確認','Confirmed')+'</span>'
     : s.status==='No service' ? '<span class="chip red">No service</span>'
     : '<span class="chip">'+T('未覆核','To review')+'</span>';
   if(s.reviewedBy) st+='<div class="small muted">'+esc(s.reviewedBy)+'</div>';
-  if(s.note) st+='<div class="small muted wr">'+esc(s.note)+'</div>';
+  if(s.note) st+='<div class="small muted">'+esc(s.note)+'</div>';
+  return st;
+}
+/* 一更一張卡：闊畫面一行過睇晒，窄畫面自動摺行 */
+function rvRow(s){
+  var id=esc(s.id), editable=!s.status && !s.periodId && !s.self, need=(s.issues||[]).length>0;
+  var actual = s.actualMin!=null ? t12(s.clockIn)+' – '+t12(s.clockOut)+' <span class="small muted">'+hmText(s.actualMin)+(s.diff?' ('+(s.diff>0?'+':'')+s.diff+T(' 分',' min')+')':'')+'</span>'
+    : s.confMin!=null ? hmText(s.confMin)+' <span class="small muted">'+T('人手填','Entered')+'</span>' : '<span style="color:var(--red)">'+T('冇打卡','No clock')+'</span>';
+  var pay = (s.payMin!=null?hmText(s.payMin):'—')+(s.payNight?' <span class="small muted">('+T('夜 ','night ')+hmText(s.payNight)+')</span>':'')+
+    '<div class="small muted">'+T('收費 ','Bill ')+hmText(s.billMin)+(s.extraMin?' · '+T('額外 ','extra ')+minText(s.extraMin):'')+(s.pendExtra?' · <b style="color:#9a6b00">'+T('OT 待審批','OT pending')+'</b>':'')+'</div>';
+  var rate = money(s.payRate)+(s.bonus?' + '+money(s.bonus)+T(' bonus',' bonus'):'')+' / '+money(s.clientRate)+
+    '<div class="small muted">'+T('交通 ','Transport ')+money(s.hswT)+' / '+money(s.cliT)+(s.premium?' · OT/'+T('假期 ','holiday ')+money(s.premium):'')+'</div>';
   var act = s.periodId ? '' : s.self ? '<span class="muted small">'+T('自己嘅更，要其他人覆核','Your own shift – another reviewer needed')+'</span>'
-    : s.status ? '<button class="mini no" onclick="rvSave(\''+id+'\',\'undo\')">'+T('取消確認','Undo')+'</button>'
-    : '<input id="rn_'+id+'" class="in" style="width:140px;padding:6px;margin-bottom:6px" placeholder="'+T('備註（選填）','Note (optional)')+'"><br>'+
-      '<button class="mini ok" onclick="rvSave(\''+id+'\',\'confirm\')">'+T('確認','Confirm')+'</button> '+
-      '<button class="mini" onclick="rvToggleAdj(\''+id+'\')">'+T('調整','Adjust')+'</button> '+
+    : s.status ? '<button class="mini" onclick="rvOpen(\''+id+'\')">'+T('詳情','Details')+'</button><button class="mini no" onclick="rvSave(\''+id+'\',\'undo\')">'+T('取消確認','Undo')+'</button>'
+    : '<button class="mini ok" style="background:var(--blue);color:#fff" onclick="rvQuick(\''+id+'\')">'+T('確認','Confirm')+'</button>'+
+      '<button class="mini ok" onclick="rvOpen(\''+id+'\')">'+T('調整','Adjust')+'</button>'+
       '<button class="mini no" onclick="rvSave(\''+id+'\',\'noservice\')">No service</button>';
-  return '<tr><td>'+esc(dShort(s.date))+'</td><td>'+esc(s.client)+'<div class="small muted">'+esc(s.worker)+(S.admin.rv.data.isAdmin&&s.ownerName?' · '+esc(s.ownerName):'')+'</div></td>'+
-    '<td>'+t12(s.start)+' – '+t12(s.end)+'</td><td>'+actual+'</td><td>'+(s.extraMin?minText(s.extraMin):'')+(s.pendExtra?'<div class="small" style="color:#9a6b00">'+T('待審批','Pending')+'</div>':'')+'</td>'+
-    '<td>'+(s.payMin!=null?hmText(s.payMin):'—')+(s.payNight?'<span class="small muted"> ('+T('夜 ','night ')+hmText(s.payNight)+')</span>':'')+
-      '<div class="small muted">'+hmText(s.billMin)+(s.billNight?' ('+T('夜 ','night ')+hmText(s.billNight)+')':'')+'</div>'+
-      '<div class="small muted">'+money(s.payRate)+' / '+money(s.clientRate)+'</div></td><td>'+tr+'</td><td>'+st+(issues?'<div>'+issues+'</div>':'')+'</td><td>'+act+'</td></tr>'+
-    (editable?rvAdjRow(s):'');
+  var L=function(zh,en){ return '<div class="lb">'+T(zh,en)+'</div>'; };
+  return '<div class="rvc '+(s.status?'ok':need?'need':'')+'">'+
+    '<div><b>'+esc(dShort(s.date))+'</b><div class="small muted">'+t12(s.start)+' – '+t12(s.end)+'</div><div style="margin-top:4px">'+rvStatus(s)+'</div></div>'+
+    '<div>'+L('客戶 / 員工','Client / staff')+esc(s.client)+'<div class="small muted">'+esc(s.worker)+(S.admin.rv.data.isAdmin&&s.ownerName?' · '+esc(s.ownerName):'')+'</div></div>'+
+    '<div>'+L('實際打卡','Clock times')+actual+'</div>'+
+    '<div>'+L('出糧 / 收費時數','Pay / bill hours')+pay+'</div>'+
+    '<div>'+L('時薪 / 收費','Rates')+rate+'</div>'+
+    '<div class="acts">'+act+'</div>'+(need&&editable?'<div class="sub">'+rvIssues(s)+'</div>':'')+
+  '</div>';
 }
-/* 調整：逐更改出糧 / 收費時數同價錢（冇 Roster 價錢時一定要填） */
-function rvAdjRow(s){
-  var id=esc(s.id), need=(s.issues||[]).some(function(k){ return k==='noPayRate'||k==='noClientRate'; });
+/* 「確認」：冇問題直接確認；要填嘢（漏打卡 / 冇價錢 / OT 未批）就打開調整視窗 */
+function rvQuick(id){
+  var s=rvFind(id); if(!s) return;
+  var blocking=(s.issues||[]).filter(function(k){ return k!=='deleted'; });
+  if(blocking.length) return rvOpen(id);
+  rvSave(id,'confirm');
+}
+/* 調整視窗：顯示晒呢更資料 + 所有可以改嘅欄 */
+function rvOpen(id){
+  var s=rvFind(id); if(!s) return;
+  var d=S.admin.rv.data, editable=!s.status && !s.periodId && !s.self;
   var hrs=function(m){ return m==null?'':String(Math.round(m/60*100)/100); }, val=function(v){ return v==null||v===''?'':String(v); };
-  var f=function(key,label,def,step){ return '<label class="small" style="display:inline-block;margin:0 10px 6px 0">'+label+'<br><input id="'+key+'_'+id+'" data-def="'+esc(def)+'" class="in" type="number" step="'+(step||'0.01')+'" min="0" value="'+esc(def)+'" style="width:96px;padding:6px"></label>'; };
-  return '<tr id="adj_'+id+'" style="'+(need?'':'display:none;')+'background:#f7f9fc"><td colspan="9">'+
-    '<div class="small" style="margin-bottom:6px"><b>'+T('調整呢更','Adjust this shift')+'</b> — '+T('空白 = 用系統計嘅數；改咗時數或者價錢要喺備註寫原因。夜更 = ','Blank = use the calculated value; write a note if you change hours or rates. Night = ')+esc((S.admin.rv.data.night||{}).s||'20:00')+'–'+esc((S.admin.rv.data.night||{}).e||'07:00')+'</div>'+
-    f('ph',T('出糧時數','Pay hours'),s.payMin!=null?hrs(s.payMin):'')+f('bh',T('收費時數','Bill hours'),hrs(s.billMin))+
-    f('pr',T('Worker 時薪（日）','Worker rate (day)'),val(s.payRate))+f('prn',T('Worker 時薪（夜）','Worker rate (night)'),val(s.payRateN))+
-    f('cr',T('客人收費（日）','Client rate (day)'),val(s.clientRate))+f('crn',T('客人收費（夜）','Client rate (night)'),val(s.clientRateN))+
-    '</td></tr>';
+  var f=function(key,label,def,opt){ opt=opt||{};
+    return '<label>'+label+'<input id="m_'+key+'" data-def="'+esc(def)+'" class="in" type="number" step="'+(opt.step||'0.01')+'" min="0" value="'+esc(def)+'"'+(opt.ph?' placeholder="'+esc(opt.ph)+'"':'')+(editable?'':' disabled')+'></label>'; };
+  var kv=function(zh,en,v){ return '<div><span>'+T(zh,en)+'</span>'+v+'</div>'; };
+  var night=(d.night||{}), nightTxt=esc(night.s||'20:00')+'–'+esc(night.e||'08:00');
+  var info='<div class="kv">'+
+    kv('日期','Date',esc(dShort(s.date)))+kv('預定','Scheduled',t12(s.start)+' – '+t12(s.end))+
+    kv('客人','Client',esc(s.client))+kv('員工','Worker',esc(s.worker))+
+    (s.ownerName?kv('Coordinator','Coordinator',esc(s.ownerName)):'')+
+    kv('開工 / 收工打卡','Clock in / out',s.clockIn?t12(s.clockIn)+' – '+(s.clockOut?t12(s.clockOut):'—'):'<span style="color:var(--red)">'+T('冇打卡','No clock')+'</span>')+
+    kv('實際','Actual',s.actualMin!=null?hmText(s.actualMin):'—')+
+    kv('額外時間','Extra time',(s.extraMin?minText(s.extraMin):'—')+(s.pendExtra?' · <b style="color:#9a6b00">'+T('待審批','Pending')+'</b>':''))+
+    kv('系統計：出糧 / 收費','Calculated: pay / bill',(s.payMin!=null?hmText(s.payMin):'—')+' / '+hmText(s.billMin))+
+    (s.payNight||s.billNight?kv('其中夜更','Night part',hmText(s.payNight||0)+' / '+hmText(s.billNight||0)):'')+
+    (s.baseRate!=null?kv('時薪組成','Rate breakdown',money(s.baseRate)+(s.probAdd?' + '+money(s.probAdd)+T(' 試用期後',' after probation'):'')+(s.raiseAdd?' + '+money(s.raiseAdd)+T(' 加薪',' raise'):'')+' + '+money(s.bonus||0)+' bonus'):'')+
+    (s.premium?kv('OT / 假期補薪','OT / holiday premium',money(s.premium)+(s.premiumNote?' <span class="small muted">'+esc(s.premiumNote)+'</span>':'')):'')+
+    (s.wages!=null?kv('人工（未計交通）','Wages (excl. transport)',money(s.wages)):'')+(s.svc!=null?kv('客人收費（未計交通）','Client charge (excl. transport)',money(s.svc)):'')+
+  '</div>'+(rvIssues(s)?'<div>'+rvIssues(s)+'</div>':'');
+  var form = !editable ? '' :
+    (s.actualMin==null?'<div class="msec">'+T('漏打卡：填實際做咗幾多分鐘','Missed clock: enter minutes worked')+'</div><div class="fgrid">'+f('cm',T('實際分鐘','Minutes worked'),'',{step:'1',ph:T('例如 180','e.g. 180')})+'</div>':'')+
+    '<div class="msec">'+T('時數（空白 = 用系統計嘅數）','Hours (blank = calculated)')+'</div><div class="fgrid">'+
+      f('ph',T('出糧時數','Pay hours'),s.payMin!=null?hrs(s.payMin):'')+f('bh',T('收費時數','Bill hours'),hrs(s.billMin))+'</div>'+
+    '<div class="msec">'+T('Worker 時薪','Worker rate')+' <span class="small muted">'+T('（夜更 = ','(night = ')+nightTxt+T('；時薪唔包 bonus）',' ; rate excludes bonus)')+'</span></div><div class="fgrid">'+
+      f('pr',T('日更時薪','Day rate'),val(s.payRate))+f('prn',T('夜更時薪','Night rate'),val(s.payRateN))+f('bn',T('Bonus（每小時）','Bonus per hour'),val(s.bonus))+'</div>'+
+    '<div class="msec">'+T('客人收費','Client rate')+'</div><div class="fgrid">'+
+      f('cr',T('日更收費','Day rate'),val(s.clientRate))+f('crn',T('夜更收費','Night rate'),val(s.clientRateN))+'</div>'+
+    '<div class="msec">'+T('交通費（每更）','Transport per shift')+'</div><div class="fgrid">'+
+      f('ht',T('俾 worker','Worker'),val(s.hswT||0))+f('ct',T('收客人','Client'),val(s.cliT||0))+'</div>'+
+    '<div class="msec">'+T('備註','Note')+'</div><input id="m_note" class="in" placeholder="'+T('改咗時數、價錢或者 bonus 一定要寫原因','Required if you change hours, rates or bonus')+'">';
+  var acts = editable
+    ? '<div class="acts"><button id="mNo" style="background:#eef1f5">'+T('取消','Cancel')+'</button>'+
+      '<button style="color:#fff;background:var(--red)" onclick="rvSave(\''+esc(id)+'\',\'noservice\')">No service</button>'+
+      '<button style="color:#fff;background:var(--blue)" onclick="rvSave(\''+esc(id)+'\',\'confirm\',true)">'+T('確認','Confirm')+'</button></div>'
+    : '<div class="acts"><button id="mNo" style="background:#eef1f5">'+T('關閉','Close')+'</button></div>';
+  var Lr=document.getElementById('layer');
+  Lr.innerHTML='<div class="modal" id="rvModal"><div class="box big"><h3>'+(editable?T('調整呢更','Adjust this shift'):T('呢更詳情','Shift details'))+'</h3>'+info+form+acts+'</div></div>';
+  document.getElementById('mNo').onclick=function(){ Lr.innerHTML=''; };
+  document.getElementById('rvModal').onclick=function(e){ if(e.target.id==='rvModal') Lr.innerHTML=''; };
 }
-function rvToggleAdj(id){ var r=document.getElementById('adj_'+id); if(r) r.style.display = r.style.display==='none' ? '' : 'none'; }
-function rvSave(id, action){
-  var v=function(p){ var el=document.getElementById(p+id); return el?el.value:''; };
-  var body={shiftId:id, action:action, note:v('rn_')};
-  if(action==='confirm'){ if(v('cm_')!=='') body.confirmedMin=Number(v('cm_')); body.hswT=v('ht_'); body.cliT=v('ct_');
+function rvSave(id, action, fromModal){
+  var body={shiftId:id, action:action, note:''};
+  var el=function(k){ return document.getElementById('m_'+k); };
+  if(fromModal && el('note')) body.note=el('note').value;
+  if(action==='confirm' && fromModal){
+    if(el('cm') && el('cm').value!=='') body.confirmedMin=Number(el('cm').value);
+    if(el('ht')) body.hswT=el('ht').value; if(el('ct')) body.cliT=el('ct').value;
     var changed=false;
-    [['ph','payHrs'],['bh','billHrs'],['pr','payRate'],['prn','payRateN'],['cr','clientRate'],['crn','clientRateN']].forEach(function(k){
-      var el=document.getElementById(k[0]+'_'+id); if(!el || el.value==='' || el.value===el.getAttribute('data-def')) return;
-      body[k[1]]=el.value; if(el.getAttribute('data-def')!=='') changed=true; });
-    if(changed && !String(body.note||'').trim()){ toast(T('改咗時數或者價錢，請喺備註寫原因','Please write a note for the change')); return; } }
-  var go2=function(){ busy(true); call('reviewSave',body).then(function(){ busy(false);
+    [['ph','payHrs'],['bh','billHrs'],['pr','payRate'],['prn','payRateN'],['bn','bonus'],['cr','clientRate'],['crn','clientRateN']].forEach(function(k){
+      var e=el(k[0]); if(!e || e.value==='' || e.value===e.getAttribute('data-def')) return;
+      body[k[1]]=e.value; if(e.getAttribute('data-def')!=='') changed=true; });
+    if(changed && !String(body.note||'').trim()){ toast(T('改咗時數、價錢或者 bonus，請喺備註寫原因','Please write a note for the change')); return; }
+  }
+  var go2=function(){ document.getElementById('layer').innerHTML=''; busy(true); call('reviewSave',body).then(function(){ busy(false);
     toast(action==='undo'?T('已取消確認','Undone'):action==='noservice'?T('已標 No service','Marked as no service'):T('已確認','Confirmed'));
     S.admin.rv.data=null; renderAdmin(); }).catch(fail); };
   if(action==='noservice') confirmBox(T('標做 No service？','Mark as no service?'), T('Worker 冇到：呢更唔收費、唔出糧。','The worker did not attend: no pay and no charge for this shift.'), 'No service', 'red').then(function(y){ if(y) go2(); });
