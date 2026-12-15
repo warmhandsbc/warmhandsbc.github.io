@@ -898,8 +898,8 @@ function review(id, decision){
 }
 
 /* ---------------- 覆核（Coordinator / Admin） ---------------- */
-var RV_ISSUE={noTime:['漏打卡，要填實際分鐘','Missed clock – enter minutes'],pendingExtra:['額外時間未審批','Extra time pending'],
-  noPayRate:['冇 worker 時薪（撳「調整」填）','No worker rate (use Adjust)'],noClientRate:['冇客人收費（撳「調整」填）','No client rate (use Adjust)'],deleted:['打卡後日曆被刪','Deleted after clock-in']};
+var RV_ISSUE={noTime:['漏打卡','Missed clock'],pendingExtra:['額外時間未審批','Extra time pending'],
+  noPayRate:['冇 worker 時薪（撳「修改」填）','No worker rate (use Edit)'],noClientRate:['冇客人收費（撳「修改」填）','No client rate (use Edit)'],deleted:['打卡後日曆被刪','Deleted after clock-in']};
 function money(n){ return n==null||n===''||isNaN(n) ? '—' : '$'+Number(n).toFixed(2); }
 function renderAdminReview(seg){
   var A=S.admin; if(!A.rv) A.rv={period:'',data:null,todo:true};
@@ -916,8 +916,8 @@ function renderAdminReview(seg){
   var filters='<div class="filters"><select class="in" onchange="S.admin.rv.period=this.value;S.admin.rv.data=null;renderAdmin()">'+opts+'</select>'+
     '<button class="mini '+(R.todo?'ok':'')+'" onclick="S.admin.rv.todo=!S.admin.rv.todo;renderAdmin()">'+T('只顯示未覆核','Only not reviewed')+'</button>'+
     '<button class="mini ok" onclick="S.admin.rv.data=null;renderAdmin()">'+T('重新整理','Refresh')+'</button>'+
-    (clean.length?'<button class="mini ok" style="background:var(--green);color:#fff" onclick="rvBulk(\'verify\')">'+T('Verify 全部冇問題嘅更（'+clean.length+'）','Verify all clean shifts ('+clean.length+')')+'</button>'+
-      '<button class="mini ok" style="background:var(--blue);color:#fff" onclick="rvBulk()">'+T('確認全部冇問題嘅更（'+clean.length+'）','Confirm all clean shifts ('+clean.length+')')+'</button>':'')+'</div>';
+    (clean.length?'<button class="mini ok" style="background:var(--green);color:#fff" onclick="rvBulk(\'verify\')">'+T('全部照預定計（'+clean.length+'）','Pay all as scheduled ('+clean.length+')')+'</button>'+
+      '<button class="mini ok" style="background:var(--blue);color:#fff" onclick="rvBulk()">'+T('全部按實際計（'+clean.length+'）','Pay all actual ('+clean.length+')')+'</button>':'')+'</div>';
   var stat=function(label,val,color){ return '<div class="stat"><span class="muted small">'+label+'</span><b'+(color?' style="color:var(--'+color+')"':'')+'>'+val+'</b></div>'; };
   var stats='<div class="stats">'+stat(T('總更數','Shifts'),l.length)+stat(T('已覆核','Reviewed'),done,'green')+stat(T('未覆核','Left'),l.length-done,l.length-done?'red':'')+
     stat(T('期限','Deadline'),dShort(d.deadline))+(locked?stat(T('狀態','Status'),T('已鎖定','Locked'),'blue'):'')+'</div>';
@@ -925,15 +925,15 @@ function renderAdminReview(seg){
   var show=R.todo?l.filter(function(s){return !s.status;}):l;
   var rows=show.length?show.map(rvRow).join(''):'<div class="card empty">'+(R.todo&&l.length?T('全部已覆核 ✅','All reviewed ✅'):T('冇資料','No data'))+'</div>';
   page({wide:true, body:seg+filters+stats+warn+'<div class="rvl">'+rows+'</div>'+
-    '<div class="hint" style="margin-top:10px">'+T('出糧 = 預定同實際取較少 + 批准額外時間；收費 = 預定 + 批准額外時間。','Pay = the lower of scheduled and actual, plus approved extra time. Bill = scheduled plus approved extra time.')+' '+T('Verify = 睇過打卡時間冇問題，出糧同收費都照預定時數。','Verify = clock times look fine; pay and bill the scheduled hours.')+'</div>'});
+    '<div class="hint" style="margin-top:10px">'+T('出糧 = 預定同實際取較少 + 批准額外時間；收費 = 預定 + 批准額外時間。','Pay = the lower of scheduled and actual, plus approved extra time. Bill = scheduled plus approved extra time.')+' '+T('照預定計 = 睇過打卡時間冇問題，出糧同收費都照預定時數；按實際計 = 出糧用預定同實際較少嗰個。','Pay as scheduled = clock times look fine, pay and bill the scheduled hours. Pay actual = pay the lower of scheduled and actual.')+'</div>'});
 }
 function rvFind(id){ return ((S.admin.rv.data||{}).shifts||[]).filter(function(x){ return x.id===id; })[0]; }
 function rvIssues(s){ return (s.issues||[]).map(function(k){ var x=RV_ISSUE[k]; return '<span class="chip amber" style="margin:2px 2px 0 0">'+(x?T(x[0],x[1]):esc(k))+'</span>'; }).join(''); }
 function rvStatus(s){
   var st = s.periodId ? '<span class="chip blue">'+T('已鎖定','Locked')+'</span>'
-    : s.status==='Coord OK' ? '<span class="chip green">'+T('已確認','Confirmed')+'</span>'
-    : s.status==='Verified' ? '<span class="chip green">'+T('已 Verify（照預定）','Verified (as scheduled)')+'</span>'
-    : s.status==='No service' ? '<span class="chip red">No service</span>'
+    : s.status==='Coord OK' ? '<span class="chip green">'+T('已按實際計','Paid actual')+'</span>'
+    : s.status==='Verified' ? '<span class="chip green">'+T('已照預定計','Paid as scheduled')+'</span>'
+    : s.status==='No service' ? '<span class="chip red">'+T('冇做','No service')+'</span>'
     : '<span class="chip">'+T('未覆核','To review')+'</span>';
   if(s.reviewedBy) st+='<div class="small muted">'+esc(s.reviewedBy)+'</div>';
   if(s.note) st+='<div class="small muted">'+esc(s.note)+'</div>';
@@ -949,11 +949,14 @@ function rvRow(s){
   var rate = money(s.payRate)+(s.bonus?' + '+money(s.bonus)+T(' bonus',' bonus'):'')+' / '+money(s.clientRate)+
     '<div class="small muted">'+T('交通 ','Transport ')+money(s.hswT)+' / '+money(s.cliT)+(s.premium?' · OT/'+T('假期 ','holiday ')+money(s.premium):'')+'</div>';
   var act = s.periodId ? '' : s.self ? '<span class="muted small">'+T('自己嘅更，要其他人覆核','Your own shift – another reviewer needed')+'</span>'
-    : s.status ? '<button class="mini" onclick="rvOpen(\''+id+'\')">'+T('詳情','Details')+'</button><button class="mini no" onclick="rvSave(\''+id+'\',\'undo\')">'+T('取消確認','Undo')+'</button>'
-    : '<button class="mini ok" style="background:var(--green);color:#fff" onclick="rvVerify(\''+id+'\')" title="'+T('出糧同收費都照預定時數','Pay and bill the scheduled hours')+'">Verify</button>'+
-      '<button class="mini ok" style="background:var(--blue);color:#fff" onclick="rvQuick(\''+id+'\')">'+T('確認','Confirm')+'</button>'+
-      '<button class="mini ok" onclick="rvOpen(\''+id+'\')">'+T('調整','Adjust')+'</button>'+
-      '<button class="mini no" onclick="rvSave(\''+id+'\',\'noservice\')">No service</button>';
+    : s.status ? '<button class="mini" onclick="rvOpen(\''+id+'\')">'+T('詳情','Details')+'</button><button class="mini no" onclick="rvSave(\''+id+'\',\'undo\')">'+T('撤回','Undo')+'</button>'
+    : s.actualMin==null
+    ? '<button class="mini ok" style="background:#b26a00;color:#fff" onclick="rvOpen(\''+id+'\')">'+T('漏打卡：處理','Missed clock: resolve')+'</button>'+
+      '<button class="mini no" onclick="rvSave(\''+id+'\',\'noservice\')">'+T('冇做','No service')+'</button>'
+    : '<button class="mini ok" style="background:var(--green);color:#fff" onclick="rvVerify(\''+id+'\')" title="'+T('出糧同收費都照預定時數','Pay and bill the scheduled hours')+'">'+T('照預定計','Pay as scheduled')+'</button>'+
+      '<button class="mini ok" style="background:var(--blue);color:#fff" onclick="rvQuick(\''+id+'\')" title="'+T('出糧用預定同實際較少嗰個','Pay the lower of scheduled and actual')+'">'+T('按實際計','Pay actual')+'</button>'+
+      '<button class="mini ok" onclick="rvOpen(\''+id+'\')">'+T('修改','Edit')+'</button>'+
+      '<button class="mini no" onclick="rvSave(\''+id+'\',\'noservice\')">'+T('冇做','No service')+'</button>';
   var L=function(zh,en){ return '<div class="lb">'+T(zh,en)+'</div>'; };
   return '<div class="rvc '+(s.status?'ok':need?'need':'')+'">'+
     '<div><b>'+esc(dShort(s.date))+'</b><div class="small muted">'+t12(s.start)+' – '+t12(s.end)+'</div><div style="margin-top:4px">'+rvStatus(s)+'</div></div>'+
@@ -994,7 +997,7 @@ function rvOpen(id){
     (s.wages!=null?kv('人工（未計交通）','Wages (excl. transport)',money(s.wages)):'')+(s.svc!=null?kv('客人收費（未計交通）','Client charge (excl. transport)',money(s.svc)):'')+
   '</div>'+(rvIssues(s)?'<div>'+rvIssues(s)+'</div>':'');
   var form = !editable ? '' :
-    (s.actualMin==null?'<div class="msec">'+T('漏打卡：填實際做咗幾多分鐘','Missed clock: enter minutes worked')+'</div><div class="fgrid">'+f('cm',T('實際分鐘','Minutes worked'),'',{step:'1',ph:T('例如 180','e.g. 180')})+'</div>':'')+
+    (s.actualMin==null?'<div class="msec">'+T('漏打卡：問清楚 worker 做咗幾耐。做足就撳「照預定計」（要寫原因）；唔夠鐘就填實際分鐘再撳「按填嘅分鐘計」','Missed clock: check with the worker. If they worked the full shift, use “Pay as scheduled” (note required); otherwise enter the minutes worked and use “Pay minutes entered”.')+'</div><div class="fgrid">'+f('cm',T('實際分鐘','Minutes worked'),'',{step:'1',ph:T('例如 180','e.g. 180')})+'</div>':'')+
     '<div class="msec">'+T('時數（空白 = 用系統計嘅數）','Hours (blank = calculated)')+'</div><div class="fgrid">'+
       f('ph',T('出糧時數','Pay hours'),s.payMin!=null?hrs(s.payMin):'')+f('bh',T('收費時數','Bill hours'),hrs(s.billMin))+'</div>'+
     '<div class="msec">'+T('Worker 時薪','Worker rate')+' <span class="small muted">'+T('（夜更 = ','(night = ')+nightTxt+T('；時薪唔包 bonus）',' ; rate excludes bonus)')+'</span></div><div class="fgrid">'+
@@ -1006,12 +1009,12 @@ function rvOpen(id){
     '<div class="msec">'+T('備註','Note')+'</div><input id="m_note" class="in" placeholder="'+T('改咗時數、價錢或者 bonus 一定要寫原因','Required if you change hours, rates or bonus')+'">';
   var acts = editable
     ? '<div class="acts"><button id="mNo" style="background:#eef1f5">'+T('取消','Cancel')+'</button>'+
-      '<button style="color:#fff;background:var(--red)" onclick="rvSave(\''+esc(id)+'\',\'noservice\')">No service</button>'+
-      (s.actualMin!=null?'<button style="color:#fff;background:var(--green)" onclick="rvVerify(\''+esc(id)+'\')">Verify</button>':'')+
-      '<button style="color:#fff;background:var(--blue)" onclick="rvSave(\''+esc(id)+'\',\'confirm\',true)">'+T('確認','Confirm')+'</button></div>'
+      '<button style="color:#fff;background:var(--red)" onclick="rvSave(\''+esc(id)+'\',\'noservice\')">'+T('冇做','No service')+'</button>'+
+      '<button style="color:#fff;background:var(--green)" onclick="rvSave(\''+esc(id)+'\',\'verify\',true)">'+T('照預定計','Pay as scheduled')+'</button>'+
+      '<button style="color:#fff;background:var(--blue)" onclick="rvSave(\''+esc(id)+'\',\'confirm\',true)">'+(s.actualMin==null?T('按填嘅分鐘計','Pay minutes entered'):T('按實際計','Pay actual'))+'</button></div>'
     : '<div class="acts"><button id="mNo" style="background:#eef1f5">'+T('關閉','Close')+'</button></div>';
   var Lr=document.getElementById('layer');
-  Lr.innerHTML='<div class="modal" id="rvModal"><div class="box big"><h3>'+(editable?T('調整呢更','Adjust this shift'):T('呢更詳情','Shift details'))+'</h3>'+info+form+acts+'</div></div>';
+  Lr.innerHTML='<div class="modal" id="rvModal"><div class="box big"><h3>'+(editable?T('修改呢更','Edit this shift'):T('呢更詳情','Shift details'))+'</h3>'+info+form+acts+'</div></div>';
   document.getElementById('mNo').onclick=function(){ Lr.innerHTML=''; };
   document.getElementById('rvModal').onclick=function(e){ if(e.target.id==='rvModal') Lr.innerHTML=''; };
 }
@@ -1019,6 +1022,17 @@ function rvSave(id, action, fromModal){
   var body={shiftId:id, action:action, note:''};
   var el=function(k){ return document.getElementById('m_'+k); };
   if(fromModal && el('note')) body.note=el('note').value;
+  if(action==='verify' && fromModal){
+    var sv=rvFind(id);
+    if(sv && sv.actualMin==null && !String(body.note||'').trim()){ toast(T('漏打卡要寫原因（例如：電話冇電，已同 worker 確認做足）','Missed clock: please write a note')); return; }
+    if(sv && sv.pendExtra){ toast(T('額外時間未審批，請先審批','Please review the extra-time request first')); return; }
+    if(el('ht')) body.hswT=el('ht').value; if(el('ct')) body.cliT=el('ct').value;
+    var ch2=false;
+    [['pr','payRate'],['prn','payRateN'],['bn','bonus'],['cr','clientRate'],['crn','clientRateN']].forEach(function(k){
+      var e=el(k[0]); if(!e || e.value==='' || e.value===e.getAttribute('data-def')) return;
+      body[k[1]]=e.value; if(e.getAttribute('data-def')!=='') ch2=true; });
+    if(ch2 && !String(body.note||'').trim()){ toast(T('改咗價錢或者 bonus，請喺備註寫原因','Please write a note for the change')); return; }
+  }
   if(action==='confirm' && fromModal){
     if(el('cm') && el('cm').value!=='') body.confirmedMin=Number(el('cm').value);
     if(el('ht')) body.hswT=el('ht').value; if(el('ct')) body.cliT=el('ct').value;
@@ -1029,34 +1043,34 @@ function rvSave(id, action, fromModal){
     if(changed && !String(body.note||'').trim()){ toast(T('改咗時數、價錢或者 bonus，請喺備註寫原因','Please write a note for the change')); return; }
   }
   var go2=function(){ document.getElementById('layer').innerHTML=''; busy(true); call('reviewSave',body).then(function(){ busy(false);
-    toast(action==='undo'?T('已取消確認','Undone'):action==='noservice'?T('已標 No service','Marked as no service'):T('已確認','Confirmed'));
+    toast(action==='undo'?T('已撤回','Undone'):action==='noservice'?T('已標「冇做」','Marked as no service'):action==='verify'?T('已照預定計','Paid as scheduled'):T('已按實際計','Paid actual'));
     S.admin.rv.data=null; renderAdmin(); }).catch(fail); };
-  if(action==='noservice') confirmBox(T('標做 No service？','Mark as no service?'), T('Worker 冇到：呢更唔收費、唔出糧。','The worker did not attend: no pay and no charge for this shift.'), 'No service', 'red').then(function(y){ if(y) go2(); });
+  if(action==='noservice') confirmBox(T('標做「冇做」？','Mark as no service?'), T('Worker 冇到：呢更唔收費、唔出糧。','The worker did not attend: no pay and no charge for this shift.'), T('冇做','No service'), 'red').then(function(y){ if(y) go2(); });
   else go2();
 }
 /* Verify：睇過打卡時間 OK → 出糧同收費都照預定時數（+ 已批准額外時間） */
 function rvVerify(id){
   var s=rvFind(id); if(!s) return;
-  if(s.actualMin==null){ toast(T('漏打卡：請撳「調整」填實際分鐘','Missed clock: use Adjust to enter minutes')); return rvOpen(id); }
+  if(s.actualMin==null){ return rvOpen(id); }
   if(s.pendExtra){ toast(T('額外時間未審批，請先審批','Please review the extra-time request first')); return; }
   var full=(s.billMin!=null?s.billMin:0);
   document.getElementById('layer').innerHTML='';
-  confirmBox(T('Verify 呢更？','Verify this shift?'),
+  confirmBox(T('照預定計？','Pay as scheduled?'),
     T('預定 ','Scheduled ')+t12(s.start)+' – '+t12(s.end)+'<br>'+T('打卡 ','Clock ')+t12(s.clockIn)+' – '+t12(s.clockOut)+' ('+hmText(s.actualMin)+')<br><br>'+
     T('出糧同收費都當 <b>'+hmText(full)+'</b>。','Pay and bill will both be <b>'+hmText(full)+'</b>.'),
-    'Verify','green').then(function(y){
+    T('照預定計','Pay as scheduled'),'green').then(function(y){
       if(!y) return; busy(true);
-      call('reviewSave',{shiftId:id, action:'verify'}).then(function(){ busy(false); toast(T('已 Verify','Verified')); S.admin.rv.data=null; renderAdmin(); }).catch(fail);
+      call('reviewSave',{shiftId:id, action:'verify'}).then(function(){ busy(false); toast(T('已照預定計','Paid as scheduled')); S.admin.rv.data=null; renderAdmin(); }).catch(fail);
     });
 }
 function rvBulk(mode){
   var V=mode==='verify', R=S.admin.rv, ids=R.data.shifts.filter(function(s){ return s.clean && !s.status && !s.periodId && !s.self; }).map(function(s){ return s.id; });
-  confirmBox(V?T('Verify '+ids.length+' 更？','Verify '+ids.length+' shifts?'):T('確認 '+ids.length+' 更？','Confirm '+ids.length+' shifts?'),
+  confirmBox(V?T(ids.length+' 更照預定計？','Pay '+ids.length+' shifts as scheduled?'):T(ids.length+' 更按實際計？','Pay '+ids.length+' shifts actual?'),
     T('只會處理有齊打卡、同預定差唔超過 '+R.data.diffMin+' 分鐘、冇待審批申請嘅更。交通費用 Roster 預設。','Only shifts with both clock times, within '+R.data.diffMin+' minutes of schedule and no pending requests. Transportation uses the Roster default.')+
-    (V?'<br><br>'+T('Verify = 出糧同收費都照預定時數。','Verify = pay and bill the scheduled hours.'):'<br><br>'+T('確認 = 出糧用預定同實際較少嗰個。','Confirm = pay the lower of scheduled and actual.')),
-    V?'Verify':T('確認','Confirm'), V?'green':'blue').then(function(y){
+    (V?'<br><br>'+T('照預定計 = 出糧同收費都照預定時數。','Pay as scheduled = pay and bill the scheduled hours.'):'<br><br>'+T('按實際計 = 出糧用預定同實際較少嗰個。','Pay actual = pay the lower of scheduled and actual.')),
+    V?T('照預定計','Pay as scheduled'):T('按實際計','Pay actual'), V?'green':'blue').then(function(y){
     if(!y) return; busy(true);
-    call('reviewBulk',{ids:ids, mode:V?'verify':''}).then(function(r){ busy(false); toast(T('已確認 '+r.done+' 更'+(r.skipped?'，跳過 '+r.skipped+' 更':''),'Confirmed '+r.done+(r.skipped?', skipped '+r.skipped:''))); R.data=null; renderAdmin(); }).catch(fail);
+    call('reviewBulk',{ids:ids, mode:V?'verify':''}).then(function(r){ busy(false); toast(T('已處理 '+r.done+' 更'+(r.skipped?'，跳過 '+r.skipped+' 更':''),'Done: '+r.done+(r.skipped?', skipped '+r.skipped:''))); R.data=null; renderAdmin(); }).catch(fail);
   });
 }
 
