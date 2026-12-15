@@ -957,7 +957,7 @@ function rvRow(s){
   var L=function(zh,en){ return '<div class="lb">'+T(zh,en)+'</div>'; };
   return '<div class="rvc '+(s.status?'ok':need?'need':'')+'">'+
     '<div><b>'+esc(dShort(s.date))+'</b><div class="small muted">'+t12(s.start)+' – '+t12(s.end)+'</div><div style="margin-top:4px">'+rvStatus(s)+'</div></div>'+
-    '<div>'+L('客戶 / 員工','Client / staff')+esc(s.client)+'<div class="small muted">'+esc(s.worker)+(S.admin.rv.data.isAdmin&&s.ownerName?' · '+esc(s.ownerName):'')+'</div></div>'+
+    '<div>'+L('客戶 / 員工','Client / staff')+esc(s.client)+'<div class="small muted">'+esc(s.worker)+(s.mine?' <span class="chip amber">'+T('自己嘅更','Your shift')+'</span>':'')+(S.admin.rv.data.isAdmin&&s.ownerName?' · '+esc(s.ownerName):'')+'</div></div>'+
     '<div>'+L('實際打卡','Clock times')+actual+'</div>'+
     '<div>'+L('出糧 / 收費時數','Pay / bill hours')+pay+'</div>'+
     '<div>'+L('時薪 / 收費','Rates')+rate+'</div>'+
