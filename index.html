@@ -648,13 +648,13 @@ function renderCalendar(){
     : '<div class="card empty">'+T('呢日冇更','No shifts on this day')+'</div>';
   page({wide:!mineOnly, body:body+cal+dayList});
 }
-function calInfoCard(s){   // 唔係自己嘅更：只顯示資料，唔可以打卡
-  return '<div class="card shift"><div class="ico">'+IC.house+'</div><div style="flex:1;min-width:0">'+
+function calInfoCard(s){   // 唔係自己嘅更：撳入去只可以睇（Care Plan / Daily Log），唔可以打卡
+  return '<button class="card shift" onclick="openShift(\''+esc(s.id)+'\')"><div class="ico">'+IC.house+'</div><div style="flex:1;min-width:0">'+
     '<div class="name">'+esc(s.client)+'</div>'+
     '<div class="small" style="margin-top:2px">'+T('員工：','Worker: ')+'<b>'+esc(s.worker||'—')+'</b></div>'+
     '<div class="muted small">'+esc(s.address)+'</div>'+
     '<div class="time">'+t12(s.start)+' – '+t12(s.end)+(s.clockIn?'<span class="muted small" style="font-weight:400">｜'+T('實際 ','Actual ')+t12(s.clockIn)+' – '+(s.clockOut?t12(s.clockOut):'…')+'</span>':'')+'</div>'+
-    '<div style="margin-top:8px">'+chipFor(s)+(s.payment?' '+payChip(s):'')+'</div>'+noteOf(s)+'</div></div>';
+    '<div style="margin-top:8px">'+chipFor(s)+(s.payment?' '+payChip(s):'')+'</div>'+noteOf(s)+'</div></button>';
 }
 
 /* ---------------- 紀錄 ---------------- */
@@ -708,16 +708,22 @@ function replaceShift(v){
 function renderDetail(){
   S.form=false;
   var s=findShift(S.detail); if(!s){ S.detail=null; return render(); }
+  var view = s.own===false;   // 睇其他員工嘅更：只睇，冇打卡掣
   var title={working:T('工作進行中','Shift in progress'),done:T('完成工作','Shift completed')}[s.state]||T('工作詳情','Shift details');
   var map='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.address||'');
   var body='<div class="card"><div class="row"><div class="ri">'+IC.pin+'</div><div><div class="name" style="font-weight:700;font-size:18px">'+esc(s.client)+'</div>'+
     (s.address?'<a class="small" href="'+map+'" target="_blank" rel="noopener">'+esc(s.address)+'</a>':'')+'</div></div>'+
     (s.coordName||s.coordEmail?'<div class="row"><div class="ri">'+IC.user+'</div><div style="min-width:0"><div class="muted small">Coordinator</div><div style="font-weight:600">'+esc(s.coordName||'')+'</div>'+
       (s.coordEmail?s.coordEmail.split(/\s*,\s*/).map(function(e){ return '<a class="small" href="mailto:'+esc(e)+'">'+esc(e)+'</a>'; }).join('<br>'):'')+'</div></div>':'');
+  if(view) body+='<div class="row"><div class="ri">'+IC.user+'</div><div><div class="muted small">'+T('員工','Worker')+'</div><div style="font-weight:600">'+esc(s.worker||'—')+'</div></div></div>';
   var lk=s.links||{};   // 客人 Care Plan / Daily Log（由 Care Plan master 讀）
   if(lk.carePlan||lk.dailyLog) body+='<div style="display:flex;gap:8px;margin:10px 0 4px">'+
     (lk.carePlan?'<a class="btn ghost" style="font-size:15px;padding:10px" href="'+esc(lk.carePlan)+'" target="_blank" rel="noopener">'+IC.doc+'Care Plan</a>':'')+
     (lk.dailyLog?'<a class="btn ghost" style="font-size:15px;padding:10px" href="'+esc(lk.dailyLog)+'" target="_blank" rel="noopener">'+IC.doc+'Daily Log</a>':'')+'</div>';
+  if(view && s.links!==undefined && !(lk.carePlan&&lk.dailyLog)) body+='<div class="muted small" style="margin:8px 0">'+
+    (!lk.carePlan&&!lk.dailyLog ? T('Care Plan master 未有呢個客嘅 Care Plan 同 Daily Log 連結','No Care Plan or Daily Log link for this client in the Care Plan master')
+      : !lk.carePlan ? T('Care Plan master 未有呢個客嘅 Care Plan 連結','No Care Plan link for this client in the Care Plan master')
+      : T('Care Plan master 未有呢個客嘅 Daily Log 連結','No Daily Log link for this client in the Care Plan master'))+'</div>';
 
   if(s.state==='working'){
     body+='<div class="row" style="background:var(--green-l);margin:8px -16px;padding:14px 16px"><div class="ri" style="color:var(--green)">'+IC.clock+'</div><div><div class="muted small">'+T('開始時間','Started at')+'</div><div class="big">'+t12(s.clockIn)+'</div><div class="muted small">'+T('(已打卡)','(Clocked in)')+'</div></div></div>'+
@@ -737,7 +743,8 @@ function renderDetail(){
       '<div class="row"><div class="ri"></div><div>'+chipFor(s)+'</div></div></div>';
   }
 
-  if(s.canClockIn){
+  if(view){ /* 只睇：唔顯示打卡掣同打卡提示 */ }
+  else if(s.canClockIn){
     body+='<button class="btn green" onclick="doClockIn()">'+IC.play+'<span>Clock In<small>'+T('開始工作','Start shift')+'</small></span></button>'+
       '<div class="hint" style="margin-top:12px">'+T('請在到達客戶住所後按打卡<br>系統會自動記錄時間','Please clock in after you arrive at the client\'s home.<br>The time is recorded automatically.')+'</div>';
   } else if(s.state==='upcoming'){
@@ -760,7 +767,8 @@ function renderDetail(){
     body+='<div class="sec"><h2>'+T('額外時間申請','Extra-time requests')+'</h2></div>'+s.extras.map(function(e){ var st=extraStatus(e.status);
       return '<div class="card"><div style="display:flex;justify-content:space-between"><b>'+minText(e.minutes)+'</b><span class="chip '+st[1]+'">'+st[0]+'</span></div><div class="small muted" style="margin-top:4px">'+esc(e.reason)+'</div></div>'; }).join('');
   }
-  if(s.state==='done'){ body+='<div style="height:12px"></div><button class="btn" onclick="S.tab=\'home\';closeDetail()">'+T('返回首頁','Back to Home')+'</button>'; }
+  if(view) body+='<div style="height:12px"></div><button class="btn ghost" onclick="closeDetail()">'+T('返回','Back')+'</button>';
+  else if(s.state==='done'){ body+='<div style="height:12px"></div><button class="btn" onclick="S.tab=\'home\';closeDetail()">'+T('返回首頁','Back to Home')+'</button>'; }
   page({title:title, back:'closeDetail()', body:body});
   if(s.state==='working'){ timer=setInterval(function(){ var el=document.getElementById('elapsed'); if(el) el.textContent=elapsed(s.clockInMs); }, 30000); }
 }
