@@ -142,17 +142,22 @@
   .gday.today .gn{background:var(--blue);color:#fff}
   .gday.sel{background:var(--blue-l)}
   .gday.sel.today .gn{box-shadow:0 0 0 2px #fff}
-  .gev{display:flex;align-items:center;gap:4px;font-size:11px;line-height:16px;padding:0 2px;border-radius:4px;white-space:nowrap;overflow:hidden;color:#3c4043}
-  .gev i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--blue)}
-  .gev span{overflow:hidden;text-overflow:ellipsis}
-  .gev.green i{background:var(--green)} .gev.red i{background:var(--red)} .gev.amber i{background:var(--amber)}
-  .gev.gray i{background:#9aa0a6} .gev.gray span{text-decoration:line-through;color:#9aa0a6}
+  .gev{display:flex;align-items:center;gap:3px;font-size:11px;line-height:16px;padding:1px 5px;border-radius:4px;white-space:nowrap;overflow:hidden;background:var(--c,#1565c0);color:#fff}
+  .gev span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .gev .ec{font-weight:400;opacity:.92}
+  .gev b{font-weight:600}
+  .gev i{font-style:normal;font-weight:800;font-size:9.5px;line-height:12px;width:12px;height:12px;border-radius:50%;flex:none;text-align:center;background:#fff;color:var(--green)}
+  .gev.red i{color:var(--red)} .gev.amber i{color:#9a6b00}
+  .gev.gray{background:#eef1f5;color:var(--gray)} .gev.gray span{text-decoration:line-through}
+  .gleg{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 12px;border-top:1px solid var(--line);font-size:12.5px;color:#3c4043}
+  .gleg span{display:inline-flex;align-items:center;gap:6px}
+  .gleg u{width:12px;height:12px;border-radius:3px;flex:none;background:var(--c)}
+  .gleg .gst{color:var(--gray)}
   .gmore{font-size:11px;color:#3c4043;font-weight:600;padding-left:3px}
   .wide .gday{min-height:104px}
   .coordl{margin-top:3px;color:#3c4043;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .wide .gev{font-size:12px;line-height:18px}
-  @media(max-width:420px){ .gev i{display:none} .gev{padding:0 2px;font-size:10.5px;background:var(--blue-l);color:var(--blue)} .gbar .gtitle{font-size:17px}
-    .gev.green{background:var(--green-l);color:var(--green)} .gev.red{background:var(--red-l);color:var(--red)} .gev.amber{background:var(--amber-l);color:#9a6b00} .gev.gray{background:#eef1f5} }
+  @media(max-width:520px){ .gev{padding:0 3px;font-size:10.5px;gap:2px} .gev .ec,.gev .et{display:none} .gmore{font-size:9.5px;padding-left:1px;white-space:nowrap} .gbar .gtitle{font-size:17px} }
   .tog{display:flex;gap:4px;background:#e9eef5;padding:3px;border-radius:10px;width:max-content;margin:2px 0 12px}
   .tog button{padding:7px 16px;border-radius:8px;background:none;font-weight:600;color:var(--gray);font-size:14px}
   .tog button.on{background:#fff;color:var(--blue);box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -601,6 +606,25 @@ function evClass(s){
 function shortTime(hm){ if(!hm) return ''; var p=hm.split(':'), h=+p[0]; return ((h%12)||12)+(p[1]==='00'?'':':'+p[1])+(h<12?'a':'p'); }
 function firstName(n){ return String(n||'').trim().split(/\s+/)[0]; }
 
+/* 每個客人一隻色：第一次見到就派一隻未用嘅，記喺呢部機，之後唔會變（同時見到多過 24 個客先會重複） */
+var CLIENT_COLORS=['#1967d2','#0b8043','#8e24aa','#b45309','#c2185b','#00838f','#795548','#6b7a00','#455a64','#5e35b1','#c2410c','#00796b',
+  '#880e4f','#283593','#4d7c0f','#8a6d00','#616161','#0277bd','#ad1457','#2e7d32','#a0522d','#3f51b5','#006064','#7b1fa2'];
+function clientKey(s){ return String(s.clientId||s.client||'?').toUpperCase(); }
+var clientColorMemo=null;
+function clientColors(shifts){
+  if(!clientColorMemo){ try{ clientColorMemo=JSON.parse(localStorage.getItem('wh_client_colors')||'{}')||{}; }catch(e){ clientColorMemo={}; } }
+  var M=clientColorMemo, keys=[], seen={}, out={}, used={}, todo=[], changed=false;
+  shifts.forEach(function(s){ var k=clientKey(s); if(!seen[k]){ seen[k]=1; keys.push(k); } });
+  keys.sort();
+  keys.forEach(function(k){ var c=M[k]; if(CLIENT_COLORS.indexOf(c)>=0 && !used[c]){ out[k]=c; used[c]=1; } else todo.push(k); });
+  todo.forEach(function(k){
+    var free=CLIENT_COLORS.filter(function(c){ return !used[c]; });
+    var c=free[0] || M[k] || CLIENT_COLORS[keys.indexOf(k)%CLIENT_COLORS.length];
+    out[k]=c; used[c]=1; if(M[k]!==c){ M[k]=c; changed=true; }
+  });
+  if(changed){ try{ localStorage.setItem('wh_client_colors',JSON.stringify(M)); }catch(e){} }
+  return out;
+}
 function monthKey(k){ return k.slice(0,7); }
 function monthAdd(m,n){ var p=m.split('-'), d=new Date(+p[0], +p[1]-1+n, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
 function monthTitle(m){ var p=m.split('-'); return LANG==='en' ? ['January','February','March','April','May','June','July','August','September','October','November','December'][+p[1]-1]+' '+p[0] : p[0]+'年'+(+p[1])+'月'; }
@@ -618,6 +642,7 @@ function renderCalendar(){
   if(!C.month) C.month=monthKey(C.sel||d.today);
   var by={};
   d.shifts.forEach(function(s){ (by[s.date]=by[s.date]||[]).push(s); });
+  var colors=clientColors(d.shifts), legend={};
   var scopeTxt = mineOnly ? T('你嘅更','Your shifts') : d.scope==='myClients' ? T('你負責嘅客人嘅更','Shifts for your clients') : T('全部員工嘅更','All staff shifts');
   var body=schedToggle()+'<div class="sec" style="margin-top:4px"><h2>'+scopeTxt+'</h2><span class="muted small">'+T('可睇到 ','Available ')+dShort(d.from)+' – '+dShort(d.to)+'</span></div>';
   var canPrev = C.month > monthKey(d.from), canNext = C.month < monthKey(d.to);
@@ -633,18 +658,23 @@ function renderCalendar(){
   for(var k=start; k<=stop; k=addDaysK(k,1)){
     var list=by[k]||[], cls='gday'+(monthKey(k)!==C.month?' out':'')+(k===d.today?' today':'')+(k===C.sel?' sel':'');
     var shown = list.length>max ? list.slice(0,max-1) : list;
+    list.forEach(function(s){ legend[clientKey(s)]=s; });
     var evs=shown.map(function(s){
-      var who = mineOnly ? firstName(s.client) : firstName(s.worker);
-      return '<span class="gev '+evClass(s)+'"><i></i><span>'+shortTime(s.start)+' '+esc(who)+'</span></span>';
+      var st=evClass(s), mark = s.state==='done' ? '✓' : (st==='red'||st==='amber') ? '!' : '';
+      return '<span class="gev '+st+'" style="--c:'+colors[clientKey(s)]+'" title="'+esc(t12(s.start)+' – '+t12(s.end)+'  '+(s.worker||'—')+' / '+s.client)+'">'+(mark?'<i>'+mark+'</i>':'')+
+        '<span><span class="et">'+shortTime(s.start)+' </span><b>'+esc(mineOnly ? firstName(s.client) : (firstName(s.worker)||'—'))+'</b>'+(mineOnly?'':'<span class="ec"> · '+esc(s.client)+'</span>')+'</span></span>';
     }).join('') + (list.length>max ? '<span class="gmore">'+T('還有 '+(list.length-shown.length)+' 更','+'+(list.length-shown.length)+' more')+'</span>' : '');
     var dn=dParts(k).getDate(), lbl = (dn===1 && monthKey(k)!==C.month) ? (LANG==='en'?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][dParts(k).getMonth()]+' 1':(dParts(k).getMonth()+1)+'月1日') : dn;
     grid+='<button class="'+cls+'" onclick="S.cal.sel=\''+k+'\';'+(monthKey(k)!==C.month?'S.cal.month=\''+monthKey(k)+'\';':'')+'renderCalendar()"><span class="gn"'+(String(lbl).length>2?' style="width:auto;padding:0 6px;border-radius:99px"':'')+'>'+lbl+'</span>'+evs+'</button>';
   }
   grid+='</div>';
-  var cal='<div class="gcal">'+bar+head+grid+'</div>';
+  var lk=Object.keys(legend).sort(function(a,b){ return String(legend[a].client).localeCompare(String(legend[b].client)); });
+  var leg = lk.length ? '<div class="gleg">'+lk.map(function(k){ return '<span style="--c:'+colors[k]+'"><u></u>'+esc(legend[k].client)+'</span>'; }).join('')+
+    '<span class="gst">'+T('✓ 已完成　! 漏打卡 / 遲到　劃線 = 已取消','✓ done　! missed / late　strikethrough = cancelled')+'</span></div>' : '';
+  var cal='<div class="gcal">'+bar+head+grid+leg+'</div>';
   var sel=by[C.sel]||[];
   var dayList='<div class="sec"><h2>'+(C.sel===d.today?T('今日・','Today · '):'')+dShort(C.sel)+'</h2><span class="muted small">'+T('共 '+sel.length+' 更',sel.length+' shifts')+'</span></div>';
-  dayList+= sel.length ? sel.map(function(s){ return s.own ? shiftCard(s,false) : calInfoCard(s); }).join('')
+  dayList+= sel.length ? sel.map(function(s){ return (s.own ? shiftCard(s,false) : calInfoCard(s)).replace('class="ico"','class="ico" style="background:'+colors[clientKey(s)]+';color:#fff"'); }).join('')
     : '<div class="card empty">'+T('呢日冇更','No shifts on this day')+'</div>';
   page({wide:!mineOnly, body:body+cal+dayList});
 }
