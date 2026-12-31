@@ -345,14 +345,27 @@ function needLogin(){
 }
 function dropWaiters(){ waiters.splice(0).forEach(function(w){ w.rej(new Error('RELOGIN')); }); }
 
+/* 只讀嘅動作：30 秒冇回應就當失敗，自動再試一次（打卡、審批等會寫資料嘅動作唔會自動重送） */
+var READ_ACTIONS={me:1,myShifts:1,calendar:1,myExtra:1}, READ_TIMEOUT_MS=30000;
 function call(action, payload, tryNo, relogged){
+  if(!READ_ACTIONS[action]) return callOnce(action, payload, tryNo, relogged);
+  return callOnce(action, payload, tryNo, relogged).catch(function(e){
+    if(!e || !e.net) throw e;
+    return callOnce(action, payload, tryNo, relogged);
+  });
+}
+function netErr(){ var e=new Error(T('網絡連線失敗，請檢查網絡再試','Network error. Please check your connection and try again.')); e.net=true; return e; }
+function callOnce(action, payload, tryNo, relogged){
   var tok=getToken();
   if(!tok) return needLogin().then(function(){ return call(action, payload, tryNo, true); });
+  var ctl = READ_ACTIONS[action] && window.AbortController ? new AbortController() : null;
+  var limit = ctl ? setTimeout(function(){ ctl.abort(); }, READ_TIMEOUT_MS) : null;
   return fetch(API_URL, {
-    method:'POST', redirect:'follow',
+    method:'POST', redirect:'follow', signal: ctl ? ctl.signal : undefined,
     headers:{'Content-Type':'text/plain;charset=utf-8'},          // 簡單請求，唔使 CORS preflight
     body: JSON.stringify({ idToken: tok, action: action, payload: payload||{} })
   }).then(function(r){ return r.text(); }).then(function(txt){
+    clearTimeout(limit);
     var out; try{ out=JSON.parse(txt); }catch(e){ throw new Error(T('伺服器回應錯誤，請稍後再試','Server error. Please try again later.')); }
     if(!out.ok){
       if(/^TOKEN_/.test(out.error)){
@@ -368,7 +381,7 @@ function call(action, payload, tryNo, relogged){
       throw new Error(out.error);
     }
     return out.data;
-  }, function(){ throw new Error(T('網絡連線失敗，請檢查網絡再試','Network error. Please check your connection and try again.')); });
+  }, function(){ clearTimeout(limit); throw netErr(); });
 }
 
 /* ---------------- Google 登入 ---------------- */
@@ -500,7 +513,18 @@ function page(o){
   document.getElementById('app').innerHTML='<div class="wrap'+(o.wide?' wide':'')+'">'+head+'<main>'+o.body+'</main></div>'+nav;
   window.scrollTo(0,0);
 }
-function loading(title){ page({title:title||'', body:'<div class="center" style="min-height:50vh"><div><div class="spin"></div><div class="muted">'+T('載入中…','Loading…')+'</div></div></div>'}); }
+var loadNo=0;
+function loading(title){
+  var n=++loadNo;
+  page({title:title||'', body:'<div class="center" style="min-height:50vh"><div id="ld'+n+'"><div class="spin"></div><div class="muted">'+T('載入中…','Loading…')+'</div></div></div>'});
+  setTimeout(function(){ var el=document.getElementById('ld'+n); if(el) el.insertAdjacentHTML('beforeend','<div class="muted small" style="margin-top:8px">'+T('網絡較慢，請等一等…','Slow connection, please wait…')+'</div>'); }, 8000);
+  return function(e){                                                   // 載入失敗
+    var m=(e&&e.message)||String(e); if(m==='RELOGIN') return;
+    var el=document.getElementById('ld'+n); if(!el) return;             // 已經去咗第二頁
+    el.innerHTML='<div class="card" style="max-width:320px"><b>'+T('載入失敗','Could not load')+'</b><div class="muted small" style="margin-top:8px">'+esc(trServer(m))+'</div></div>'+
+      '<button class="btn" style="margin-top:12px" onclick="reload()">'+T('再試一次','Try again')+'</button>';
+  };
+}
 
 function go(tab){ S.tab=tab; S.detail=null; S.form=false; if(needsRefresh()) dropShiftCaches(); render(); }
 function reload(){ S.schedule=null; S.records=null; S.extras=null; S.coords=null; S.admin.data=null; S.admin.extraList=null; S.cal.data=null; S.loadedAt=0; render(); }
@@ -572,7 +596,7 @@ function shiftCard(s, showDate){
 /* ---------------- 首頁 ---------------- */
 function loadSchedule(){ return call('myShifts',{view:'schedule'}).then(function(d){ S.schedule=d; S.today=d.today; markLoaded(); return d; }); }
 function renderHome(){
-  if(!S.schedule){ loading(); return loadSchedule().then(renderHome).catch(fail); }
+  if(!S.schedule){ var bad=loading(); return loadSchedule().then(renderHome).catch(bad); }
   var list=S.schedule.shifts.filter(function(s){ return s.date===S.today || s.state==='working'; });
   var body='<div class="hello">'+T('你好，','Hello, ')+esc(S.me.name)+'</div><div class="muted">'+dLong(S.today)+'</div>'+
     '<div class="sec"><h2>'+T('今日工作安排','Today\'s shifts')+'</h2><span class="muted small">'+T('共 '+list.length+' 個',list.length+' total')+'</span></div>'+
@@ -589,7 +613,7 @@ function schedToggle(){
 }
 function renderSchedule(){
   if(S.cal.view==='cal') return renderCalendar();
-  if(!S.schedule){ loading(); return loadSchedule().then(renderSchedule).catch(fail); }
+  if(!S.schedule){ var bad=loading(); return loadSchedule().then(renderSchedule).catch(bad); }
   var by={}, keys=[];
   S.schedule.shifts.forEach(function(s){ if(!by[s.date]){by[s.date]=[];keys.push(s.date);} by[s.date].push(s); });
   var n=S.schedule.shifts.length;
@@ -634,9 +658,9 @@ function calGo(n){ var C=S.cal; C.month = n===0 ? monthKey(C.data.today) : month
 
 function renderCalendar(){
   var C=S.cal;
-  if(!C.data){ loading(); return call('calendar',{}).then(function(d){ C.data=d; markLoaded(); if(!C.sel) C.sel=d.today; if(!C.month) C.month=monthKey(C.sel); renderCalendar(); }).catch(function(e){
+  if(!C.data){ var bad=loading(); return call('calendar',{}).then(function(d){ C.data=d; markLoaded(); if(!C.sel) C.sel=d.today; if(!C.month) C.month=monthKey(C.sel); renderCalendar(); }).catch(function(e){
     if(/未知動作/.test((e&&e.message)||'')){ C.view='list'; return renderSchedule(); }   // API 未更新：用返列表
-    fail(e);
+    bad(e);
   }); }
   var d=C.data, mineOnly = d.scope==='mine';
   if(!C.month) C.month=monthKey(C.sel||d.today);
@@ -689,7 +713,7 @@ function calInfoCard(s){   // 唔係自己嘅更：撳入去只可以睇（Care 
 
 /* ---------------- 紀錄 ---------------- */
 function renderRecords(){
-  if(!S.records){ loading(); return call('myShifts',{view:'records'}).then(function(d){ S.records=d; markLoaded(); renderRecords(); }).catch(fail); }
+  if(!S.records){ var bad=loading(); return call('myShifts',{view:'records'}).then(function(d){ S.records=d; markLoaded(); renderRecords(); }).catch(bad); }
   var l=S.records.shifts, tot=0;
   l.forEach(function(s){ if(s.actualHrs) tot+=Number(s.actualHrs); });
   var body='<div class="stats"><div class="stat"><span class="muted small">'+T('更數','Shifts')+'</span><b>'+l.length+'</b></div>'+
@@ -706,7 +730,7 @@ function renderRecords(){
 
 /* ---------------- 個人資料 ---------------- */
 function renderProfile(){
-  if(!S.extras){ loading(); return call('myExtra',{}).then(function(d){ S.extras=d; renderProfile(); }).catch(fail); }
+  if(!S.extras){ var bad=loading(); return call('myExtra',{}).then(function(d){ S.extras=d; renderProfile(); }).catch(bad); }
   var body='<div class="card"><div class="kv"><span class="muted">'+T('姓名','Name')+'</span><b>'+esc(S.me.name)+'</b></div>'+
     '<div class="kv"><span class="muted">'+T('員工編號','Staff ID')+'</span><b>'+esc(S.me.staffId)+'</b></div>'+
     '<div class="kv"><span class="muted">'+T('登入帳戶','Signed in as')+'</span><b>'+esc(S.me.email)+'</b></div>'+
